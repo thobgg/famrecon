@@ -12,20 +12,43 @@ Eine Spalte kann einen festen Wert tragen: `P = "kind_geschlecht=m"`,
 `Q = "kind_geschlecht=w"`. Ist die Zelle angekreuzt (nicht leer, nicht 0),
 bekommt das Feld den Wert hinter dem Gleichheitszeichen.
 
+Hat eine Tabelle zwei Kopfzeilen (oben die Gruppe, etwa "Vater", darunter das
+Feld, etwa "Vorname"), steht im Register `kopfzeilen = 2`. Die Ueberschrift
+einer Spalte ist dann "Gruppe: Feld"; die Gruppe gilt nach rechts weiter, bis
+die naechste beginnt. Wo das nicht stimmt, nennt `[register.<name>.titel]` die
+Ueberschrift selbst (`AC = "legalisiert"`).
+
+Schreibt ein Autor Vornamen abgekuerzt, loest `[allgemein.vornamen]` sie fuer
+den Vergleich auf (`"M." = "Maria"`, nach Geschlecht verschieden als Liste
+`"Jos." = ["Joseph", "Josepha"]`). Der Wortlaut der Zelle bleibt stehen.
+
+Wie die Fundstelle eines Eintrags heisst, kann das Register als Muster nennen:
+`fundstelle = "Taufe {jahr}/{lfd_nr}, Seite {seite}"` (Feldnamen der Zuordnung,
+dazu {jahr} und {zeile}); sie steht dann als Feld `zitat` am Eintrag. Ebenso
+der Titel der Quelle: `quelle = "Taufbuch 1750-1800"` statt Dateiname und Blatt.
+Stehen im Eheregister Scheidungen zwischen den Trauungen, nennt das Register ein
+Muster auf das Feld kb: `scheidung = "Scheidbrief|Trennungsschein"`; solche
+Eintraege werden keine Trauung, sondern die Scheidung des Paares (GEDCOM: DIV).
+Zeilen ohne Person und ohne Datum (etwa eine Summenzeile) werden gemeldet und
+uebersprungen.
+
 Nichts wird verworfen: Jede Zelle wird zusaetzlich gespeichert (Tabelle
 zelle, Ueberschriften in kopf), auch in Spalten, die die Zuordnung nicht
 nennt; diese kommen in der GEDCOM in den Text der Fundstelle. Wer eine
 Spalte wirklich nicht will, schreibt `X = ""`.
 """
+import collections
 import datetime as dt
+import json
 import re
+import sys
 import tomllib
 from pathlib import Path
 
 import openpyxl
 from openpyxl.utils import column_index_from_string, get_column_letter
 
-from . import normalform
+from . import katalog, normalform
 from .i18n import _
 
 TRENNER = " | "
@@ -133,14 +156,37 @@ def blaetter(pfad):
     return out
 
 
-def zeilen_lesen(pfad, blatt):
-    """Alle nicht leeren Datenzeilen eines Blatts: (zeilennummer, tuple)."""
+def zeilen_lesen(pfad, blatt, kopfzeilen=1):
+    """Alle nicht leeren Datenzeilen eines Blatts: (zeilennummer, tuple). `kopfzeilen`: so viele Zeilen oben sind Ueberschrift."""
     tabellen = _tabellen(pfad)
     if blatt not in tabellen:
         raise SystemExit(_("Blatt '{blatt}' fehlt in {datei}; vorhanden: {blaetter}").format(blatt=blatt, datei=pfad, blaetter=list(tabellen)))
-    for nr, r in enumerate(tabellen[blatt][1:], start=2):
+    for nr, r in enumerate(tabellen[blatt][kopfzeilen:], start=kopfzeilen + 1):
         if any(c is not None for c in r):
             yield nr, r
+
+
+def kopf_bilden(zeilen, kopfzeilen=1, titel=None):
+    """Die Ueberschriften eines Blatts als eine Zeile. Bei mehreren Kopfzeilen "Gruppe: Feld": die oberen Zeilen nennen
+    die Gruppe nur in ihrer ersten Spalte, sie gilt nach rechts weiter. `titel` ({"AC": "legalisiert"}) geht vor."""
+    kopf = [list(r) for r in zeilen[:kopfzeilen]] or [[]]
+    breite = max(len(r) for r in kopf)
+    text = lambda z: re.sub(r"\s+", " ", str(z)).strip() if z is not None else ""
+    out = []
+    gruppen = [""] * (len(kopf) - 1)
+    for i in range(breite):
+        teile = []
+        for n, r in enumerate(kopf[:-1]):
+            if i < len(r) and text(r[i]):
+                gruppen[n] = text(r[i])
+            teile.append(gruppen[n])
+        feld = text(kopf[-1][i]) if i < len(kopf[-1]) else ""
+        out.append(": ".join(t for t in teile + [feld] if t) or None)
+    for spalte, t in (titel or {}).items():
+        i = column_index_from_string(spalte.strip()) - 1
+        out += [None] * (i + 1 - len(out))
+        out[i] = t
+    return tuple(out)
 
 
 def zeile_zu_feldern(reihe, spalten, leerwoerter):
@@ -211,12 +257,21 @@ def einlesen(con, zuordnung, dateien):
                 "VALUES (?,?,?,0,?)", (datei.name, reg["blatt"], register, jetzt))
             qid = cur.lastrowid
             n = 0
-            kopf = (_tabellen(datei)[reg["blatt"]] or [()])[0]
+            kopfzeilen = int(reg.get("kopfzeilen", 1))
+            kopf = kopf_bilden(_tabellen(datei)[reg["blatt"]], kopfzeilen, reg.get("titel"))
             titel, zu, weg = kopf_und_weglassen(kopf, reg["_spalten"])
             con.executemany("INSERT INTO kopf(quelle, spalte, titel, zugeordnet) VALUES (?,?,?,?)",
                             [(qid, i, t, int(i in zu)) for i, t in titel.items() if i not in weg])
-            for zeilennr, reihe in zeilen_lesen(datei, reg["blatt"]):
+            for zeilennr, reihe in zeilen_lesen(datei, reg["blatt"], kopfzeilen):
                 felder = zeile_zu_feldern(reihe, reg["_spalten"], leer)
+                gruppen = katalog.PFLICHT_GRUPPEN.get(register, [])
+                if gruppen and not any((felder.get(f) or (None,))[0] for g in gruppen for f in g):
+                    # weder Person noch Datum (z. B. Summenzeile unter der Tabelle): kein Eintrag, aber gemeldet
+                    print(f"uebersprungen: {datei.name} / {reg['blatt']}, Zeile {zeilennr}: keine Person, kein Datum",
+                          file=sys.stderr)
+                    continue
+                if reg.get("scheidung") and re.search(reg["scheidung"], (felder.get("kb") or ("",))[0] or "", re.I):
+                    felder["ereignis"] = ("scheidung", None)        # kein Traueintrag: Scheidung des Paares (Zuordnung: scheidung)
                 jmt = None
                 for leit in reg.get("leitdatum", []):
                     jmt = normalform.datum_zerlegen((felder.get(leit) or (None,))[0])
@@ -225,6 +280,10 @@ def einlesen(con, zuordnung, dateien):
                 if not jmt and felder.get("jahr", (None,))[0]:
                     jmt = normalform.datum_zerlegen(felder["jahr"][0])
                 jahr, monat, tag = jmt or (None, None, None)
+                if reg.get("fundstelle") and not felder.get("zitat", (None,))[0]:
+                    werte = collections.defaultdict(str, {k: v[0] or "" for k, v in felder.items()})
+                    werte.update(jahr=str(jahr or ""), zeile=str(zeilennr))
+                    felder["zitat"] = (re.sub(r"\s+", " ", reg["fundstelle"].format_map(werte)).strip(), None)
                 eid = con.execute(
                     "INSERT INTO eintrag(quelle, register, zeile, jahr, monat, tag) VALUES (?,?,?,?,?,?)",
                     (qid, register, zeilennr, jahr, monat, tag)).lastrowid
@@ -239,5 +298,10 @@ def einlesen(con, zuordnung, dateien):
             zaehler[register] = zaehler.get(register, 0) + n
     con.execute("INSERT OR REPLACE INTO einstellung(name, wert) VALUES ('kennungen', ?)",
                 ("1" if zuordnung["allgemein"].get("kennungen") else "0"))
+    con.execute("INSERT OR REPLACE INTO einstellung(name, wert) VALUES ('quellentitel', ?)",
+                (json.dumps({f"{Path(reg.get('datei') or '').name}|{reg['blatt']}": reg["quelle"]
+                             for reg in zuordnung["register"].values() if reg.get("quelle")}, ensure_ascii=False),))
+    con.execute("INSERT OR REPLACE INTO einstellung(name, wert) VALUES ('vornamen', ?)",
+                (json.dumps(zuordnung["allgemein"].get("vornamen") or {}, ensure_ascii=False),))
     con.commit()
     return zaehler

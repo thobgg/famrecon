@@ -17,6 +17,7 @@ Was wo landet:
     SEX         aus dem Feld geschlecht (auch angekreuzte Spalten), sonst Rolle, sonst Vorname
     BIRT, CHR   aus dem Taufeintrag des Kindes (Datum, Ort), Taufpaten als NOTE unter CHR
     MARR        aus dem Traueintrag (Datum, Ort), Trauzeugen und Pfarrer als NOTE
+    DIV         aus einem Eintrag des Eheregisters, den die Zuordnung als Scheidung kennzeichnet (scheidung = Muster auf kb)
     DEAT, BURI  aus dem Sterbeeintrag; Todesursache als CAUS; Alter als AGE
     OCCU        je Nennung mit Datum des Eintrags; Herkunft als NOTE
     SOUR/PAGE   je Ereignis: Quelle (Datei, Blatt) und Fundstelle (Buch, Seite, Nummer oder Zitat)
@@ -74,6 +75,22 @@ def datum(j, m=None, t=None, praefix=None):
     return f"{praefix} {s}" if praefix else s
 
 
+BERUF_MAX = 90                                    # GEDCOM 5.5.1: OCCUPATION {Size=1:90}
+
+
+def beruf_kurz(text):
+    """Beruf fuer OCCU hoechstens BERUF_MAX Zeichen: bis zum letzten Komma oder Semikolon davor, sonst bis zum letzten Wort
+    mit "...". Zweiter Wert: der volle Wortlaut, wenn gekuerzt (kommt als NOTE unter OCCU, damit nichts verloren geht)."""
+    t = " ".join(str(text).split())
+    if len(t) <= BERUF_MAX:
+        return t, None
+    kopf = t[:BERUF_MAX]
+    schnitt = max(kopf.rfind(","), kopf.rfind(";"))
+    if schnitt >= 3:
+        return kopf[:schnitt].rstrip(), t
+    return kopf[:BERUF_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;") + "…", t
+
+
 def z(stufe, tag, wert=None):
     """Eine GEDCOM-Zeile; lange Werte werden mit CONC umgebrochen, Zeilenumbrueche mit CONT."""
     out = []
@@ -94,6 +111,8 @@ def z(stufe, tag, wert=None):
 def schreiben(con, ziel):
     """Die ganze GEDCOM aus der Projektdatei: Kopf, Quellen, je Identitaet ein INDI mit Namen, Ereignissen, Berufen, Notizen und Fundstellen, je Familie ein FAM. Gibt Zaehler zurueck."""
     quellen = {q["id"]: dict(q) for q in con.execute("SELECT * FROM quelle")}
+    r = con.execute("SELECT wert FROM einstellung WHERE name='quellentitel'").fetchone()
+    quellentitel = json.loads(r[0]) if r and r[0] else {}      # Titel der Quelle aus der Zuordnung (`quelle = "..."`), sonst Datei und Blatt
     eintraege = {e["id"]: dict(e) for e in con.execute("SELECT * FROM eintrag")}
     felder = {}
     for f in con.execute("SELECT eintrag, name, wert FROM feld WHERE wert IS NOT NULL"):
@@ -109,6 +128,9 @@ def schreiben(con, ziel):
         rollen.setdefault(r["ident"], []).append(dict(r))
     idents = {i["id"]: dict(i) for i in con.execute("SELECT * FROM identitaet")}
     fams = {f["id"]: dict(f) for f in con.execute("SELECT * FROM familie")}
+    scheidungen = {}
+    for r in con.execute("SELECT familie, eintrag FROM scheidung ORDER BY eintrag"):
+        scheidungen.setdefault(r["familie"], []).append(r["eintrag"])
     kinder = {}
     for k in con.execute("SELECT k.familie, k.ident, i.geb_jahr, i.geb_monat, i.geb_tag FROM kind k JOIN identitaet i ON i.id=k.ident"):
         kinder.setdefault(k["familie"], []).append((k["geb_jahr"] or 9999, k["geb_monat"] or 0, k["geb_tag"] or 0, k["ident"]))
@@ -156,7 +178,7 @@ def schreiben(con, ziel):
                 out += quelle(e, pfad=r["pfad"])
         return out
 
-    def quelle(e, haupt=False, pfad=None, vermerk=None, n=2, rolle_text=None):
+    def quelle(e, haupt=False, pfad=None, vermerk=None, n=2, rolle_text=None, even=None):
         """SOUR-Zeilen (Stufe n) fuer einen Eintrag: PAGE (Fundstelle), EVEN (Art des Eintrags) mit ROLE (Rolle der
         Person darin, aus dem Pfad oder als Text), beim Hauptereignis dazu DATA/TEXT: Umschrift des Eintrags (Feld
         wortlaut), danach Spalten ohne Feld als "Ueberschrift: Zellinhalt"."""
@@ -164,7 +186,7 @@ def schreiben(con, ziel):
         fund = fl.get("zitat") or " ".join(x for x in (fl.get("kb"), f"S. {fl['seite']}" if fl.get("seite") else None,
                                                         f"Nr. {fl['lfd_nr']}" if fl.get("lfd_nr") else None) if x) or f"Zeile {e['zeile']}"
         out = [f"{n} SOUR @S{e['quelle']}@", *z(n + 1, "PAGE", fund)]
-        art = "BURI" if e["register"] == "tod" and not fl.get("sterbe_datum") and fl.get("begraebnis_datum") else EVEN.get(e["register"])
+        art = even or ("DIV" if fl.get("ereignis") == "scheidung" else "BURI" if e["register"] == "tod" and not fl.get("sterbe_datum") and fl.get("begraebnis_datum") else EVEN.get(e["register"]))
         if art:
             out.append(f"{n + 1} EVEN {art}")
             if pfad or rolle_text:
@@ -288,10 +310,13 @@ def schreiben(con, ziel):
             if beruf in gesehen:
                 continue
             gesehen.add(beruf)
-            out += z(1, "OCCU", beruf)
+            kurz, voll = beruf_kurz(beruf)
+            out += z(1, "OCCU", kurz)
             if e["jahr"] and not verstorben:              # "weyl. Wagenmeister" 1763: Nennung nach dem Tod, kein Datum
                 out.append(f"2 DATE {datum(e['jahr'], e['monat'], e['tag'])}")
             out += quelle(e, pfad=pfad)
+            if voll:
+                out += z(2, "NOTE", f"Wortlaut: {voll}")
         # Ereignisbloecke in die Reihenfolge BIRT, CHR, OCCU, DEAT, BURI bringen
         rang = {"BIRT": 0, "CHR": 1, "OCCU": 2, "DEAT": 3, "BURI": 4}
         for zeile in out:
@@ -337,12 +362,23 @@ def schreiben(con, ziel):
             out += quelle(e, haupt=True)
         elif f["art"] == "eltern":
             out += z(1, "NOTE", "Ehe aus Taufen/Sterbefaellen erschlossen, Traueintrag nicht gefunden")
+        for eid in scheidungen.get(f["id"], []):                # Scheidung oder Trennung (Zuordnung: scheidung)
+            e, fl = eintraege[eid], felder.get(eid, {})
+            out.append("1 DIV")
+            if e["jahr"]:
+                out.append(f"2 DATE {datum(e['jahr'], e['monat'], e['tag'])}")
+            if fl.get("kb"):
+                out += z(2, "TYPE", fl["kb"])
+            if fl.get("bemerkung"):
+                out += z(2, "NOTE", fl["bemerkung"])
+            out += quelle(e, haupt=True)
         for _, _, _, kid in sorted(kinder.get(f["id"], [])):
             out.append(f"1 CHIL @I{kid}@")
 
     for q in quellen.values():
         out.append(f"0 @S{q['id']}@ SOUR")
-        out += z(1, "TITL", f"{q['datei']}, Blatt {q['blatt']} ({q['register']})")
+        out += z(1, "TITL", quellentitel.get(f"{q['datei']}|{q['blatt']}") or quellentitel.get(f"|{q['blatt']}")
+                 or f"{q['datei']}, Blatt {q['blatt']} ({q['register']})")
     out.append("0 TRLR")
     with open(ziel, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")

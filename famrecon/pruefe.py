@@ -4,7 +4,7 @@
 
 Je Eintrag wird die Zeile in der GEDCOM gesucht, die sie belegen muss:
     Taufe   ein INDI mit BIRT oder CHR und der Fundstelle dieses Eintrags
-    Trauung ein FAM mit MARR und der Fundstelle
+    Trauung ein FAM mit MARR und der Fundstelle (Scheidung: mit DIV)
     Tod     ein INDI mit DEAT oder BURI und der Fundstelle
 Dazu: Namen der Hauptpersonen stehen in diesem Record; HUSB/WIFE/CHIL/FAMC/FAMS zeigen auf
 vorhandene Records. Exit 1, wenn etwas fehlt. Das ist die Zusage: nichts geht verloren.

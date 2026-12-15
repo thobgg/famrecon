@@ -222,10 +222,13 @@ Sterbealter und Taufe von 47 auf 17. So arbeitet famrecon als Messlatte für ein
 andere Rekonstitution: Jede Abweichung ist eine Frage an beide Seiten, und die
 Antworten lassen sich zählen.
 
-**Gegen ein von Hand geprüftes Familienbuch** (das Kalibrierregister, rund 2.700
-Einträge, Kopplung über die Fundstellen, Personenpaare): famrecon Präzision 0,921,
-Vollständigkeit 0,890; das Archiv-Familienbuch nach den Änderungen 0,931 und
-0,904. Beide finden Paare, die dem Hand-Familienbuch fehlen und sich im Kirchenbuch
+**Gegen ein von Hand geprüftes Familienbuch** (das Kalibrierregister, rund 2.800
+Einträge, Kopplung über die Fundstellen, Personenpaare aller Arten: Begräbnis zur
+Taufe, Begräbnis und Taufe zur Trauung, zweite Ehe): famrecon Vollständigkeit 0,90,
+Präzision 0,84, ohne die Paare, die das Hand-Familienbuch als zwei Personen ohne jeden
+Widerspruch führt, 0,95. Zum Vergleich die Pipeline, aus der das Hand-Familienbuch
+mit zwei Wochen Nacharbeit entstand: Vollständigkeit 0,51, weil sie Taufe und Trauung
+nie und zweite Ehen nie verband. Beide finden Paare, die dem Hand-Familienbuch fehlen und sich im Kirchenbuch
 bestätigen lassen (ein Kind, getauft am 4. September 1719, begraben am
 11. November 1719 „8wöchig“) – auch ein geprüftes Familienbuch ist eine Lesart.
 
@@ -255,7 +258,7 @@ der Port belegt, nimmt famrecon einen freien.
     famrecon vergleiche daten/x/projekt.db referenz.ged [--ab 1747] [--inhalt] [--xlsx abweichungen.xlsx]
 
 Misst die Rekonstitution gegen ein geprüftes Familienbuch desselben Orts: Kopplung je Eintrag über die
-Fundstellen (oder über Name und Jahr), Präzision und Vollständigkeit der Personenpaare, Eltern je Taufe,
+Fundstellen (oder über Name und Jahr), Präzision und Vollständigkeit der Personenpaare je Art (Begräbnis zur Taufe, zur Trauung, Taufe zur Trauung, zweite Ehe), fragliche Paare (die Referenz führt zwei Personen ohne Widerspruch), verrutschte Fundstellen, Eltern je Taufe,
 Treffsicherheit der Stufen, Abweichungen in beide Richtungen als Liste oder Tabelle. So wurden die
 Regeln kalibriert; so kann jeder Autor prüfen, was famrecon bei ihm anrichtet, bevor er ihm glaubt.
 

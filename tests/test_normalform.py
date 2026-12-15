@@ -46,7 +46,7 @@ class Alter(unittest.TestCase):
     def test_formen(self):
         for text, tage in [("59 J 10 M 4 T", 21839), ("3 J., 7 M., 14 T", 1319), ("26 Jahre 6 Mo., 8 Tage", 9678),
                            ("24 Wochen", 168), ("2 J 12 Wo", 814), ("10 T", 10), ("77 J", 28105), ("0", 0),
-                           ("1 Monat", 30), ("27 Tage", 27), ("40 Jahre", 14600), (None, None), ("", None)]:
+                           ("1 Monat", 30), ("27 Tage", 27), ("40 Jahre", 14600), ("45", 16425), (None, None), ("", None)]:
             with self.subTest(text=text):
                 self.assertEqual(nf.alter_tage(text), tage)
 

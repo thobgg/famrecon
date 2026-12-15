@@ -109,6 +109,11 @@ CREATE TABLE IF NOT EXISTS familie (
   tr_jahr INTEGER, tr_monat INTEGER, tr_tag INTEGER,
   art         TEXT NOT NULL DEFAULT 'ehe'   -- ehe | eltern (nur aus Taufen/Toden erschlossen) | unehelich
 );
+CREATE TABLE IF NOT EXISTS scheidung (           -- Scheidung oder Trennung aus einem Eintrag des Eheregisters
+  familie INTEGER NOT NULL REFERENCES familie(id) ON DELETE CASCADE,
+  eintrag INTEGER NOT NULL REFERENCES eintrag(id),
+  PRIMARY KEY (familie, eintrag)
+);
 CREATE TABLE IF NOT EXISTS kind (
   familie INTEGER NOT NULL REFERENCES familie(id) ON DELETE CASCADE,
   ident   INTEGER NOT NULL REFERENCES identitaet(id) ON DELETE CASCADE,
@@ -147,4 +152,26 @@ CREATE TABLE IF NOT EXISTS entscheidung (
   art      TEXT NOT NULL,             -- gleich (wie Nennung `ziel`) | neu (eigene Person)
   ziel     TEXT,                      -- Schluessel der anderen Nennung
   angelegt TEXT NOT NULL
+);
+
+-- Urteil von Hand "nicht dieselbe Person": zwei Nennungen (Schluessel wie in `entscheidung`), die nie zu einer Person werden.
+-- Eigene Tabelle, weil eine Nennung von mehreren anderen getrennt sein kann.
+CREATE TABLE IF NOT EXISTS verschieden (
+  a        TEXT NOT NULL,
+  b        TEXT NOT NULL,
+  angelegt TEXT NOT NULL,
+  PRIMARY KEY (a, b)
+);
+
+-- Feste Nummern (nummern.py): welche Nennung im letzten Lauf zu welcher Person gehoerte und wie die Familien
+-- zusammengesetzt waren. Ohne Verweis auf andere Tabellen, damit der Stand jedes Neu-Einlesen ueberlebt.
+CREATE TABLE IF NOT EXISTS nummer_person (
+  schluessel TEXT PRIMARY KEY,        -- "z|register|fundstelle|pfad", "i|datei|blatt|pruefsumme der zeile|pfad" oder "#|datei|blatt|zeile|pfad"
+  nummer   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nummer_familie (
+  nummer   INTEGER PRIMARY KEY,
+  mann     INTEGER,
+  frau     INTEGER,
+  kinder   TEXT NOT NULL              -- JSON [nummer, ...]
 );

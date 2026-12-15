@@ -40,8 +40,11 @@ def _ident_text(con, ident_id):
 
 
 def _schluessel_von_ident(con, ident_id, nicht_person=None):
-    """Stabiler Schluessel einer Nennung dieser Identitaet (nicht die fragliche selbst)."""
-    r = con.execute("SELECT person FROM zuordnung WHERE ident=? AND person<>? ORDER BY person LIMIT 1", (ident_id, nicht_person or -1)).fetchone()
+    """Stabiler Schluessel einer Nennung dieser Identitaet (nicht die fragliche selbst): die zeitlich frueheste, denn das
+    Urteil wirkt im naechsten Lauf erst, wenn die Zielnennung schon verarbeitet ist. Die kleinste Nummer waere die zuerst
+    eingelesene Tabelle, nicht das frueheste Ereignis."""
+    r = con.execute("SELECT z.person FROM zuordnung z JOIN person p ON p.id=z.person JOIN eintrag e ON e.id=p.eintrag "
+                    "WHERE z.ident=? AND z.person<>? ORDER BY e.jahr, e.monat, e.tag, e.id, p.id LIMIT 1", (ident_id, nicht_person or -1)).fetchone()
     return verknuepfen.person_schluessel(con, r["person"]) if r else None
 
 

@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from . import __version__, buch, db, gedcom, katalog, kern, lesen, messen, pruefe, simulation, urteile, vergleich, verknuepfen, zuordnung
+from . import __version__, buch, db, gedcom, katalog, kern, lesen, messen, nummern, pruefe, simulation, urteile, vergleich, verknuepfen, zuordnung
 from .i18n import _
 
 
@@ -133,6 +133,18 @@ def cmd_pruefe(args):
     sys.exit(pruefe.main(db.oeffnen(args.db), args.ged))
 
 
+def cmd_nummern(args):
+    """Feste Nummern: den Stand festhalten, als Textdatei schreiben oder aus ihr uebernehmen."""
+    con = db.oeffnen(args.db)
+    if args.lesen:
+        print(_("{n} Zeilen <- {datei}").format(n=nummern.tabelle_lesen(con, args.lesen), datei=args.lesen))
+    else:
+        p, f = nummern.merken(con)
+        print(_("Nummern festgehalten: {p} Personen, {f} Familien").format(p=p, f=f))
+    if args.schreiben:
+        print(_("{n} Zeilen -> {datei}").format(n=nummern.tabelle_schreiben(con, args.schreiben), datei=args.schreiben))
+
+
 def cmd_urteile(args):
     """Pruefliste als Tabelle schreiben oder Urteile daraus als Entscheidungen einlesen."""
     con = db.oeffnen(args.db)
@@ -174,8 +186,12 @@ def cmd_start(args):
 
 
 def cmd_personen(args):
-    """Nennungen in Normalform zeigen."""
+    """Nennungen in Normalform zeigen oder als CSV schreiben."""
     con = db.oeffnen(args.db)
+    if args.csv:
+        n = kern.normalisierungen_csv(con, args.csv)
+        print(_("{n} Nennungen -> {datei}").format(n=n, datei=args.csv))
+        return
     kern.zeigen(con, args.register, args.limit)
 
 
@@ -204,6 +220,7 @@ def main(argv=None):
     s.add_argument("db", nargs="?", default="daten/projekt.db")
     s.add_argument("--register", choices=["taufe", "ehe", "tod"])
     s.add_argument("--limit", type=int, default=50)
+    s.add_argument("--csv", help=_("alle Nennungen mit Normalform und Zuordnung als CSV schreiben"))
     s.set_defaults(fn=cmd_personen)
 
     s = sub.add_parser("verknuepfen", help=_("Personen und Familien aus den Eintraegen bilden"))
@@ -277,6 +294,12 @@ def main(argv=None):
     s.add_argument("--konfig", help="buch.toml mit Titel, Einleitung, Impressum")
     s.add_argument("--ged", help=_("GEDCOM zum Herunterladen beilegen"))
     s.set_defaults(fn=cmd_buch)
+
+    s = sub.add_parser("nummern", help=_("Feste Nummern von Personen und Familien festhalten, als Textdatei schreiben / daraus uebernehmen"))
+    s.add_argument("db", nargs="?", default="daten/projekt.db")
+    s.add_argument("--schreiben", metavar="TSV", help=_("Stand als Textdatei schreiben"))
+    s.add_argument("--lesen", metavar="TSV", help=_("Stand aus der Textdatei uebernehmen (vor dem Verknuepfen)"))
+    s.set_defaults(fn=cmd_nummern)
 
     s = sub.add_parser("urteile", help=_("Pruefliste als Tabelle (xlsx) schreiben / Urteile daraus einlesen"))
     s.add_argument("db", nargs="?", default="daten/projekt.db")
