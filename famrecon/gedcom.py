@@ -323,10 +323,9 @@ def schreiben(con, ziel):
             start = out.index("1 DEAT")
             ende = next((n for n in range(start + 1, len(out)) if out[n].startswith("1 ")), len(out))
             geschrieben = next((out[n][7:] for n in range(start + 1, ende) if out[n].startswith("2 DATE ")), None)
-            if not geschrieben:                     # Sterbeeintrag ohne Sterbedatum (nur Begraebnis): Datum aus dem Taufeintrag
+            if not geschrieben:                     # Sterbeeintrag ohne Sterbedatum (nur Begraebnis): Datum aus dem Taufeintrag,
                 beleg = quelle(eintraege[r["eintrag"]], pfad="kind", vermerk=uebernommen(r, "Sterbedatum (Rückverweis im Taufeintrag)"))
-                out[ende:ende] = beleg
-                out[start + 1:start + 1] = datum_zeilen(zelle)
+                out[start + 1:start + 1] = datum_zeilen(zelle) + beleg   # dessen Beleg zuerst: das Datum stammt von dort
             elif tod_passt(zelle, _ged_jmt(geschrieben)):   # gleicher Tod: Taufeintrag als weiterer Beleg am Tod
                 out[ende:ende] = quelle(eintraege[r["eintrag"]], pfad="kind",
                                         vermerk=f"Tod auch im Taufeintrag vermerkt: {' '.join(str(zelle).split())}")
