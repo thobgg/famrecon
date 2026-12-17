@@ -82,7 +82,7 @@ def ohne_komma(kopf, rest):
     return None
 
 
-_NAMENSWORT_KLEIN = {"von", "zu", "de", "v.", "van", "sen.", "jun.", "sen", "jun", "gen.", "genannt", "d.j.", "d.ä."}
+_NAMENSWORT_KLEIN = {"von", "zu", "de", "v.", "van", "od.", "oder", "alias", "sen.", "jun.", "sen", "jun", "gen.", "genannt", "d.j.", "d.ä."}
 
 
 def _berufswort(w):
