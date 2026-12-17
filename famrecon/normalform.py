@@ -474,7 +474,7 @@ friederike friederika friderica friedrika johanna justina lucia sara sarah salom
 cordula felicitas gertrud hedwig kunigunde kunigunda ottilia sibylla sibilla veronica veronika agatha agathe
 brigitte brigitta clara klara eleonora eleonore luisa luise louise eberhardina francisca franziska wilhelmina
 wilhelmine augusta auguste karoline caroline charlotte amalia amalie philippina ernestina
-apolonia cäcilia lutgard luitgard krescentia crescentia rosa margareth paulina martina florentina bertha martha ignatia
+apolonia cäcilia caecilia cecilia lutgard luitgard krescentia crescentia rosa margareth paulina martina florentina bertha martha ignatia
 udalrica birgitta albertina angela beate seraphina josephina mathilda""".split())
 
 
