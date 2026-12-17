@@ -36,11 +36,15 @@ def cmd_bau(args):
     for register, feld in lesen.unbekannte_felder(z):
         print(_("Warnung: Feld '{feld}' in [register.{register}] kennt der Katalog nicht.").format(feld=feld, register=register), file=sys.stderr)
     con = db.oeffnen(args.db)
-    zaehler = lesen.einlesen(con, z, args.dateien)
+    from . import korrektur
+    zaehler = lesen.einlesen(con, z, args.dateien, korrektur.laden(args.korrekturen) if args.korrekturen else None)
     if not zaehler:
         sys.exit(_("Kein Blatt der Zuordnung in den Dateien gefunden."))
     for register, n in zaehler.items():
         print(f"{register:8} {n:>7} " + _("Eintraege"))
+    k = con.execute("SELECT stand, COUNT(*) FROM korrektur GROUP BY stand").fetchall()
+    if k:
+        print(_("Berichtigte Zellen:") + " " + ", ".join(f"{n} {s}" for s, n in k))
     personen = kern.personen_bauen(con)
     print(_("Personen in Normalform:") + " " + ", ".join(f"{r} {n}" for r, n in personen.items()))
     print(f"-> {args.db}")
@@ -214,6 +218,7 @@ def main(argv=None):
     s.add_argument("zuordnung", help=_("TOML mit der Spaltenzuordnung"))
     s.add_argument("dateien", nargs="+", help="xlsx-Dateien")
     s.add_argument("-o", "--db", default="daten/projekt.db")
+    s.add_argument("--korrekturen", help=_("Berichtigungen einzelner Zellen (TSV: eintrag_schluessel, aktion, wo, alt, neu, quelle)"))
     s.set_defaults(fn=cmd_bau)
 
     s = sub.add_parser("personen", help=_("Personen in Normalform zeigen"))

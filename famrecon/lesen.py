@@ -234,12 +234,17 @@ def unbekannte_felder(zuordnung):
     return out
 
 
-def einlesen(con, zuordnung, dateien):
-    """Alle Register aus den Dateien in die DB. Gibt {register: zeilen} zurueck."""
+def einlesen(con, zuordnung, dateien, korrekturen=None):
+    """Alle Register aus den Dateien in die DB. Gibt {register: zeilen} zurueck.
+    `korrekturen`: Berichtigungen einzelner Zellen (korrektur.laden); passt eine nicht zur Tabelle, Abbruch."""
+    from . import korrektur
+    korrekturen = korrekturen or []
+    wert_von = lambda zelle: bereinigen(zelle, ())[0]
+    k_fehler = []
     leer = set(zuordnung["allgemein"]["leer"])
     zaehler = {}
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
-    for tabelle in ("zuordnung", "kind", "familie", "identitaet", "person"):
+    for tabelle in ("zuordnung", "kind", "familie", "identitaet", "person", "korrektur"):
         con.execute(f"DELETE FROM {tabelle}")
     for datei in dateien:
         datei = Path(datei)
@@ -262,7 +267,14 @@ def einlesen(con, zuordnung, dateien):
             titel, zu, weg = kopf_und_weglassen(kopf, reg["_spalten"])
             con.executemany("INSERT INTO kopf(quelle, spalte, titel, zugeordnet) VALUES (?,?,?,?)",
                             [(qid, i, t, int(i in zu)) for i, t in titel.items() if i not in weg])
+            plan = {}
+            if korrekturen:
+                plan, f = korrektur.fuer_blatt(korrekturen, datei.name, reg["blatt"], kopf,
+                                               list(zeilen_lesen(datei, reg["blatt"], kopfzeilen)), wert_von)
+                k_fehler += f
             for zeilennr, reihe in zeilen_lesen(datei, reg["blatt"], kopfzeilen):
+                reihe, berichtigt, f = korrektur.anwenden(reihe, zeilennr, plan, wert_von)
+                k_fehler += f
                 felder = zeile_zu_feldern(reihe, reg["_spalten"], leer)
                 gruppen = katalog.PFLICHT_GRUPPEN.get(register, [])
                 if gruppen and not any((felder.get(f) or (None,))[0] for g in gruppen for f in g):
@@ -293,9 +305,14 @@ def einlesen(con, zuordnung, dateien):
                 con.executemany("INSERT INTO zelle(eintrag, spalte, roh) VALUES (?,?,?)",
                                 [(eid, i, r) for i, c in enumerate(reihe, start=1)
                                  if i not in weg and (r := bereinigen(c, ())[1]) and r.strip()])
+                con.executemany("INSERT INTO korrektur(eintrag, spalte, alt, neu, quelle, stand) VALUES (?,?,?,?,?,?)",
+                                [(eid, *b) for b in berichtigt])
                 n += 1
             con.execute("UPDATE quelle SET zeilen=? WHERE id=?", (n, qid))
             zaehler[register] = zaehler.get(register, 0) + n
+    k_fehler += korrektur.offene(korrekturen)
+    if k_fehler:
+        raise SystemExit("Berichtigungen passen nicht zur Tabelle:\n  " + "\n  ".join(k_fehler))
     con.execute("INSERT OR REPLACE INTO einstellung(name, wert) VALUES ('kennungen', ?)",
                 ("1" if zuordnung["allgemein"].get("kennungen") else "0"))
     con.execute("INSERT OR REPLACE INTO einstellung(name, wert) VALUES ('quellentitel', ?)",

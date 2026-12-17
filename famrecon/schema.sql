@@ -52,6 +52,18 @@ CREATE TABLE IF NOT EXISTS kopf (
   PRIMARY KEY (quelle, spalte)
 );
 
+-- Berichtigte Zellen (korrektur.py): die Tabelle des Autors bleibt, die Berichtigung steht als Daten daneben.
+-- zelle/feld tragen den berichtigten Wert, hier steht, was vorher in der Zelle stand und woher die Berichtigung stammt.
+CREATE TABLE IF NOT EXISTS korrektur (
+  eintrag  INTEGER NOT NULL REFERENCES eintrag(id) ON DELETE CASCADE,
+  spalte   INTEGER NOT NULL,         -- 1 = A
+  alt      TEXT NOT NULL,
+  neu      TEXT NOT NULL,
+  quelle   TEXT NOT NULL DEFAULT '',
+  stand    TEXT NOT NULL,            -- angewandt | steht schon in der Tabelle
+  PRIMARY KEY (eintrag, spalte)
+);
+
 -- Normalform: je Eintrag und Rolle eine Person mit den Kernmerkmalen.
 -- Gefuellt von kern.py aus eintrag/feld; reproduzierbar, nie von Hand.
 CREATE TABLE IF NOT EXISTS person (

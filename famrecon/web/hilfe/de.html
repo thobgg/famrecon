@@ -261,6 +261,7 @@ Für jede Suche: Kandidaten = alle Personen mit lautgleichem Nachnamen
 <tr><td><code>spalten datei.xlsx</code></td><td>Blätter und Überschriften zeigen</td></tr>
 <tr><td><code>zuordnung datei.xlsx -o zuordnung.toml</code></td><td>Spaltenzuordnung vorschlagen</td></tr>
 <tr><td><code>bau zuordnung.toml datei.xlsx -o projekt.db</code></td><td>nach Zuordnung einlesen</td></tr>
+<tr><td><code>bau … --korrekturen korrekturen.tsv</code></td><td>beim Einlesen einzelne Zellen berichtigen, ohne die Tabelle zu ändern. Je Zeile, mit Tabulator getrennt: <code>Blatt:Zeile</code> (oder <code>Blatt:Überschrift=Wert</code>), <code>ersetze</code>, Spalte (Buchstabe oder Überschrift), alter Wert, neuer Wert, Quelle. Steht in der Zelle weder der alte noch der neue Wert, bricht das Einlesen ab; <code>pruefe</code> nennt jede berichtigte Zelle</td></tr>
 <tr><td><code>verknuepfen projekt.db</code></td><td>Personen und Familien bilden</td></tr>
 <tr><td><code>personen</code>, <code>familien</code>, <code>pruefliste</code></td><td>Ergebnis zeigen (<code>pruefliste --alle</code> auch „wahrscheinlich“)</td></tr>
 <tr><td><code>gedcom projekt.db -o projekt.ged</code></td><td>GEDCOM schreiben</td></tr>

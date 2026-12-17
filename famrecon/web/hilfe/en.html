@@ -261,6 +261,7 @@ Für jede Suche: Kandidaten = alle Personen mit lautgleichem Nachnamen
 <tr><td><code>spalten file.xlsx</code></td><td>show sheets and headers</td></tr>
 <tr><td><code>zuordnung file.xlsx -o zuordnung.toml</code></td><td>propose the column mapping</td></tr>
 <tr><td><code>bau zuordnung.toml file.xlsx -o projekt.db</code></td><td>read in according to the mapping</td></tr>
+<tr><td><code>bau … --korrekturen korrekturen.tsv</code></td><td>correct single cells while reading, without changing the table. Per line, tab-separated: <code>sheet:row</code> (or <code>sheet:heading=value</code>), <code>ersetze</code>, column (letter or heading), old value, new value, source. If the cell holds neither the old nor the new value, reading stops; <code>pruefe</code> lists every corrected cell</td></tr>
 <tr><td><code>verknuepfen projekt.db</code></td><td>form persons and families</td></tr>
 <tr><td><code>personen</code>, <code>familien</code>, <code>pruefliste</code></td><td>show the result (<code>pruefliste --alle</code> includes "wahrscheinlich")</td></tr>
 <tr><td><code>gedcom projekt.db -o projekt.ged</code></td><td>write the GEDCOM</td></tr>

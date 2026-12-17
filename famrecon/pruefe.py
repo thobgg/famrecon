@@ -78,4 +78,11 @@ def main(con, ged):
     print(f"Eintraege: " + ", ".join(f"{k} {v}" for k, v in n.items()) + f"; Fehler: {len(fehler)}")
     for f in fehler[:40]:
         print("  " + f)
+    k = con.execute("SELECT q.datei, q.blatt, e.zeile, COALESCE(h.titel, '') titel, c.spalte, c.alt, c.neu, c.quelle, c.stand "
+                    "FROM korrektur c JOIN eintrag e ON e.id=c.eintrag JOIN quelle q ON q.id=e.quelle "
+                    "LEFT JOIN kopf h ON h.quelle=q.id AND h.spalte=c.spalte ORDER BY q.id, e.zeile, c.spalte").fetchall()
+    if k:
+        print(f"Berichtigte Zellen: {len(k)}")
+        for r in k:
+            print(f"  {r['blatt']} Zeile {r['zeile']}, {r['titel'] or r['spalte']}: '{r['alt']}' -> '{r['neu']}' ({r['stand']}; {r['quelle']})")
     return 1 if fehler else 0
