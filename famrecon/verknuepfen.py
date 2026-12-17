@@ -660,8 +660,9 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
             elif pid and elter_passt(best.idents[pid], p) and ref_passt(best.idents[pid], p):
                 elter = best.idents[pid]
                 merke(p, elter, "sicher", SCHWELLE, "Elternteil der Elternfamilie (aus einem anderen Eintrag)")
-                if rolle == "frau" and elter["unbekannt"] and p.get("name") and not p.get("unbekannt"):
-                    best.name_setzen(elter, p["name"], p.get("geburtsname"))
+                gn = p.get("geburtsname")                 # nur ein echter Geburtsname: "geb. NN." laesst sie unbekannt
+                if rolle == "frau" and elter["unbekannt"] and gn and not re.fullmatch(r"N\.?\s*N?\.?", gn.strip()):
+                    best.name_setzen(elter, p["name"], gn)
             elif pid is None:
                 elter = person_oder_neu(p, jahr, g, schwelle=SCHWELLE)
                 if elter["id"] != kind_i["id"] and not nah_verwandt(best, kind_i, elter):

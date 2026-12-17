@@ -11,13 +11,13 @@ import openpyxl
 from famrecon import db, kern, lesen, verknuepfen, zuordnung
 
 
-def projekt(tote, vater="Wendling, Lorenz"):
+def projekt(tote, vater="Wendling, Lorenz", mutter="Fiedlerin, Ursula"):
     d = tempfile.mkdtemp()
     xlsx = Path(d) / "r.xlsx"
     wb = openpyxl.Workbook()
     ws = wb.active; ws.title = "Taufen"
     ws.append(["Taufdatum", "Name", "Vorname", "Vater", "Mutter"])
-    ws.append(["1781-04-02", "Wendling", "Kaspar", vater, "Fiedlerin, Ursula"])
+    ws.append(["1781-04-02", "Wendling", "Kaspar", vater, mutter])
     ws = wb.create_sheet("Tote")
     ws.append(["Sterbedatum", "Name", "Vorname", "Alter", "Vater", "Mutter"])
     for r in tote:
@@ -56,6 +56,11 @@ class ElternImSterbeeintrag(unittest.TestCase):
         self.assertIsNotNone(mutter[0])
         self.assertNotEqual(mutter[0], ident(con, "taufe", "mutter")[0])
         self.assertIn("widerspricht", mutter[1])
+
+    def test_geb_nn_laesst_die_mutter_unbekannt(self):
+        d = projekt([("1783-01-05", "Wendling", "Kaspar", "1 J", "Wendling, Lorenz", "Wendling geb. NN., Ursula")], mutter="NN, Ursula")
+        self.assertEqual(ident(d, "tod", "verstorbener_mutter")[0], ident(d, "taufe", "mutter")[0])
+        self.assertNotIn("NN", d.execute("SELECT name FROM identitaet WHERE id=?", (ident(d, "taufe", "mutter")[0],)).fetchone()[0] or "")
 
     def test_keine_nennung_ohne_person(self):
         con = projekt([("1783-01-05", "Wendling", "Kaspar", "1 J", "Wendling, Lorenz", "Hollerin, Barbara")])
