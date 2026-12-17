@@ -82,6 +82,56 @@ def ohne_komma(kopf, rest):
     return None
 
 
+_NAMENSWORT_KLEIN = {"von", "zu", "de", "v.", "van", "sen.", "jun.", "sen", "jun", "gen.", "genannt", "d.j.", "d.ä."}
+
+
+def _berufswort(w):
+    """Gross geschriebenes Wort, das kein bekannter Vorname ist und wie ein Beruf oder Stand endet ("Sergeant", "Trompeter",
+    "Musquetier", "Hof-Musiker", "Bürger"), oder ein Wort der Abstammung ("Sohn", "Tochter", "T.d.")."""
+    if not w[:1].isupper() or _vorname_bekannt(w):
+        return False
+    return bool(re.fullmatch(r"(Sohn|Tochter|Witt?we|Wittib|Witt?wer|[TS]\.\s?d\.?|[KC]orporal|Feldwebel|Profo(s|ß)|Tambour|Husar|Major"
+                             r"|Fähnrich|Leutnant|Lieutenant|Invalide?)[.,]?", w) or "-" in w and len(w) > 4
+                or re.search(r"(er|mann|meister|macher|knecht|geselle?|ist|ant|at|ier|eur)$", w.rstrip(".,"))
+                and len(w) > 5 and not w.rstrip(".,").lower() in MAENNLICH | WEIBLICH)
+
+
+def beruf_im_vornamen(vn):
+    """Beruf oder Zusatz ohne Komma hinter dem Vornamen -> (Vorname, Zusatz oder None).
+    "Joseph ein Maurer", "Johann Adam Bürger u. Beckermeister", "Andreas. Musquetier", "Aloys Sergeant", "Anna Maria (geb.)",
+    "Joseph (angeblich) K.k. Soldat". Der Zusatz beginnt bei einem klein geschriebenen Wort, das kein Vorname ist, bei einer
+    Klammer, nach einem bekannten Vornamen mit Punkt oder bei einem Berufswort direkt hinter bekannten Vornamen; Berufswoerter
+    unmittelbar davor gehoeren mit dazu. Namensteile ("von", "sen.") und Klammern, die der Name selbst braucht ("(in)", "(?)",
+    "(W)", ein Vorname), bleiben; ein seltener Vorname ("Maria Charitas") bleibt Vorname."""
+    worte = (vn or "").split()
+    schnitt = None
+    for i in range(1, len(worte)):
+        w, vor = worte[i], worte[i - 1]
+        if w.startswith("("):
+            innen = w.strip("()?")
+            if re.fullmatch(r"\(?(in|\?+|W|Wwe|Wwer|Witt?we|Witt?wer)\)?", w, re.I) or innen and _vorname_bekannt(innen):
+                continue
+            schnitt = i
+        elif w[:1] in "\"„“":
+            schnitt = i
+        elif w[:1].islower() and w.lower() not in _NAMENSWORT_KLEIN and not _vorname_bekannt(w) \
+                and not (w.lower() in ("der", "dem") and vor.lower() in ("von", "zu")):
+            schnitt = i
+        elif vor.endswith(".") and vor[:-1].lower() in MAENNLICH | WEIBLICH and not _vorname_bekannt(w):
+            schnitt = i
+        elif _berufswort(w) and (i == 1 or all(_vorname_bekannt(x) for x in worte[:i])):
+            schnitt = i
+        if schnitt:
+            break
+    if not schnitt:
+        return vn, None
+    while schnitt > 1 and (_berufswort(worte[schnitt - 1]) or worte[schnitt - 1] == "B."):   # "B. u. Zimmermann": Bürger
+        schnitt -= 1
+    kopf = " ".join(worte[:schnitt])
+    if worte[schnitt - 1].endswith(".") and _vorname_bekannt(worte[schnitt - 1][:-1]):
+        kopf = kopf[:-1]
+    return kopf, " ".join(worte[schnitt:])
+
 def person_zerlegen(text):
     """Eine Personenangabe (eine Zelle) -> dict mit name, vorname, beruf, Markern.
 
@@ -159,6 +209,16 @@ def person_zerlegen(text):
             # "Heider, Michael: Johann Heiders, ... Sohn"; nicht "Anna Catharina M: Josepha", "Carl L: B. von"
             vn, nach = rest[0].split(":", 1)
             rest = [vn.strip()] + ([nach.strip()] if nach.strip() else []) + rest[1:]
+        vn_eigen, schwanz = beruf_im_vornamen(rest[0])   # "Joseph ein Maurer": das Komma vor dem Beruf fehlt
+        if schwanz:
+            klammer = re.match(r"(\([^)]*\))\s*(.*)$", schwanz)
+            if klammer:                                  # "(angeblich)", "(geb.)": Vermerk zum Namen, kein Beruf
+                if marker(klammer.group(1).strip("()"))[1]["verstorben"]:
+                    p["verstorben"] = True               # "(weiland)"
+                else:
+                    vermerke.append(klammer.group(1))
+                schwanz = klammer.group(2)
+            rest = [vn_eigen] + ([schwanz] if schwanz else []) + rest[1:]
         vn, flags = marker(rest[0])
         for k, v in flags.items():
             if v:
@@ -459,7 +519,7 @@ def vorname_kanon(vorname, geschlecht=None):
     return " ".join(out)
 
 
-MAENNLICH = set("""antonius antoni baptist johann hans georg michael martin jacob jakob christian christoph andreas friedrich adam bernhard
+MAENNLICH = set("""antonius silvester sylvester evangelist christ aloys aloysius antoni baptist johann hans georg michael martin jacob jakob christian christoph andreas friedrich adam bernhard
 david daniel philipp peter paul konrad conrad leonhard ludwig matthias matthäus nicolaus nikolaus sebastian simon
 stephan stefan tobias valentin wilhelm wolf wolfgang zacharias kaspar caspar melchior balthasar gottfried gottlieb
 josef joseph karl carl heinrich ernst ferdinand franz lorenz benedikt bartholome bartholomäus jörg ulrich albrecht
