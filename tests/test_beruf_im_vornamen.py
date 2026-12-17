@@ -25,7 +25,7 @@ class BerufImVornamen(unittest.TestCase):
         self.assertEqual(self.fall("Hollner, Margarethe. T.d. Webers Daniel H.")[0], "Margarethe")
 
     def test_bleibt_name(self):
-        for zelle, vn in [("Hollner, Maria Charitas", "Maria Charitas"), ("Hollner, Johann georg", "Johann georg"),
+        for zelle, vn in [("Hollner, Maria Benigna", "Maria Benigna"), ("Hollner, Johann georg", "Johann georg"),
                           ("Hollner, Joh. Baptista", "Joh. Baptista"), ("Hollner, Johann Georg sen.", "Johann Georg sen."),
                           ("Hollner, Anna (in)", "Anna"), ("Hollner, Aug. Jacob. Henrietta", "Aug. Jacob. Henrietta"), ("Hollner, Johann Evangelist", "Johann Evangelist")]:
             self.assertEqual(self.fall(zelle)[0], vn, zelle)

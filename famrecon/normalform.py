@@ -98,11 +98,11 @@ def _berufswort(w):
 
 def beruf_im_vornamen(vn):
     """Beruf oder Zusatz ohne Komma hinter dem Vornamen -> (Vorname, Zusatz oder None).
-    "Joseph ein Maurer", "Johann Adam Bürger u. Beckermeister", "Andreas. Musquetier", "Aloys Sergeant", "Anna Maria (geb.)",
-    "Joseph (angeblich) K.k. Soldat". Der Zusatz beginnt bei einem klein geschriebenen Wort, das kein Vorname ist, bei einer
+    "Joseph ein Weber", "Johann Adam Bürger u. Glasermeister", "Andreas. Grenadier", "Aloys Sergeant", "Anna Maria (geb.)",
+    "Martin (angeblich) Soldat". Der Zusatz beginnt bei einem klein geschriebenen Wort, das kein Vorname ist, bei einer
     Klammer, nach einem bekannten Vornamen mit Punkt oder bei einem Berufswort direkt hinter bekannten Vornamen; Berufswoerter
     unmittelbar davor gehoeren mit dazu. Namensteile ("von", "sen.") und Klammern, die der Name selbst braucht ("(in)", "(?)",
-    "(W)", ein Vorname), bleiben; ein seltener Vorname ("Maria Charitas") bleibt Vorname."""
+    "(W)", ein Vorname), bleiben; ein seltener Vorname ("Maria Benigna") bleibt Vorname."""
     worte = (vn or "").split()
     schnitt = None
     for i in range(1, len(worte)):
@@ -129,10 +129,10 @@ def beruf_im_vornamen(vn):
         schnitt -= 1
     kopf = " ".join(worte[:schnitt])
     letztes = worte[schnitt - 1]
-    if letztes.endswith(".") and (_vorname_bekannt(letztes[:-1]) or len(letztes) > 6):   # "Margarethe. T.d. ..."
+    if letztes.endswith(".") and (_vorname_bekannt(letztes[:-1]) or len(letztes) > 6):   # "Barbara. T.d. ..."
         kopf = kopf[:-1]
     if worte[0][:1].islower() or schnitt == 1 and _berufswort(worte[0]):
-        return "", vn                   # Zelle ohne Vornamen: "im Amt Tryberg ansässig", "Feldwebel bei der Artillerie"
+        return "", vn                   # Zelle ohne Vornamen: "im Amt Sonnfeld ansässig", "Feldwebel bei der Artillerie"
     return kopf, " ".join(worte[schnitt:])
 
 def person_zerlegen(text):
@@ -212,7 +212,7 @@ def person_zerlegen(text):
             # "Heider, Michael: Johann Heiders, ... Sohn"; nicht "Anna Catharina M: Josepha", "Carl L: B. von"
             vn, nach = rest[0].split(":", 1)
             rest = [vn.strip()] + ([nach.strip()] if nach.strip() else []) + rest[1:]
-        vn_eigen, schwanz = beruf_im_vornamen(rest[0])   # "Joseph ein Maurer": das Komma vor dem Beruf fehlt
+        vn_eigen, schwanz = beruf_im_vornamen(rest[0])   # "Joseph ein Weber": das Komma vor dem Beruf fehlt
         if schwanz:
             klammer = re.match(r"(\([^)]*\))\s*(.*)$", schwanz)
             if klammer:                                  # "(angeblich)", "(geb.)": Vermerk zum Namen, kein Beruf
