@@ -382,6 +382,30 @@ def widerspruch(i, p):
     return nf.vornamen_widerspruch(p.get("vorname_kanon"), i["vorname_kanon"])
 
 
+def elter_passt(i, p):
+    """Ist die Nennung p der Elternteil i, der schon in der Elternfamilie der Person steht? Die Familie ist durch die
+    Person bestimmt, also genuegt, dass nichts deutlich widerspricht: ein Nachname (Geburts- oder Ehename, auch mit der
+    Endung -in: Zittel/Zittlin) gleich genug, und Vornamen ohne Widerspruch oder mit gleichem Anfang in einem Teil
+    (Carl/Carlo, Marianna/Maria Anna, Franz/Francois, Amandi/Amandus: Kirchenbuchformen desselben Namens)."""
+    def stamm(n):
+        n = n.lower()
+        return n[:-2] if n.endswith("in") and len(n) >= 5 else n
+    namen_p = {x for x in (None if p.get("unbekannt") else p.get("name"), p.get("geburtsname")) if x}
+    namen_i = {x for x in (None if i["unbekannt"] else i["name"], i["ehename"], i["geburtsname"]) if x}
+    if namen_p and namen_i and not any(nf.namen_aehnlich(x, y) or nf.namen_aehnlich(stamm(x), stamm(y)) for x in namen_p for y in namen_i):
+        return False
+    vp, vi = p.get("vorname_kanon"), i["vorname_kanon"]
+    punkte = nf.vornamen_punkte(vp, vi)
+    if punkte is None or punkte > 0:
+        return True
+    # Kirchenbuchform: jeder Vorname ausser Johann, Anna, Maria (die traegt fast jeder) hat ein Gegenstueck mit gleichem
+    # Anfang; Johann Heinrich und Johann Friedrich sind zwei Maenner
+    eigen_p = [x for x in vp.split() if x not in nf.FUELLNAMEN]
+    eigen_i = [y for y in vi.split() if y not in nf.FUELLNAMEN]
+    return bool(eigen_p) and bool(eigen_i) and len(eigen_p) == len(eigen_i) and all(
+        len(x) >= 4 and any(len(y) >= 4 and x[:4] == y[:4] for y in eigen_i) for x in eigen_p)
+
+
 def ehename_erkennen(frau, mann):
     """Frau mit dem Familiennamen ihres Mannes und ohne eigenen Geburtsnamen ("Anna, Kaspar Brenners Hausfrau",
     oder die Abschrift gab der Mutter den Namen des Vaters): der Name ist ihr Ehename, der Geburtsname unbekannt.
@@ -615,6 +639,40 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
             best.kind_setzen(f, kind_i["id"])
         return f
 
+    def eltern_zuordnen(kind_i, vater_p, mutter_p, jahr):
+        """Genannte Eltern einer Person, die vielleicht schon eine Elternfamilie hat (aus der Taufe). Ohne Elternfamilie:
+        eltern_anbinden. Mit Elternfamilie: jede Nennung dem Elternteil dort zuordnen, wenn sie ihm nicht widerspricht
+        (dann tragen Beruf, Herkunft und Namensform dieses Eintrags zu ihm bei); fehlt der Elternteil dort, ihn suchen
+        oder anlegen und einsetzen; widerspricht sie, eigene Person, offen, mit dem Elternteil als Alternative. So
+        bleibt keine Nennung ohne Person (sonst fehlte, was der Eintrag ueber die Eltern sagt)."""
+        if not vater_p and not mutter_p:
+            return
+        if not kind_i["famc"]:
+            eltern_anbinden(kind_i, vater_p, mutter_p, jahr)
+            return
+        f = best.fams[kind_i["famc"]]
+        for p, rolle, g in ((vater_p, "mann", "M"), (mutter_p, "frau", "F")):
+            if not p:
+                continue
+            pid = f[rolle]
+            if von_hand(p):                               # Urteil aus der Pruefliste geht vor
+                person_oder_neu(p, jahr, g)
+            elif pid and elter_passt(best.idents[pid], p) and ref_passt(best.idents[pid], p):
+                elter = best.idents[pid]
+                merke(p, elter, "sicher", SCHWELLE, "Elternteil der Elternfamilie (aus einem anderen Eintrag)")
+                if rolle == "frau" and elter["unbekannt"] and p.get("name") and not p.get("unbekannt"):
+                    best.name_setzen(elter, p["name"], p.get("geburtsname"))
+            elif pid is None:
+                elter = person_oder_neu(p, jahr, g, schwelle=SCHWELLE)
+                if elter["id"] != kind_i["id"] and not nah_verwandt(best, kind_i, elter):
+                    best.partner_setzen(f, rolle, elter["id"])
+            else:
+                _aus("genannter Elternteil widerspricht der Elternfamilie", True)
+                elter = best.neu_ident(p)
+                elter["geschlecht"] = elter["geschlecht"] or g
+                merke(p, elter, "neu", 0, "offen, widerspricht dem Elternteil der Elternfamilie aus einem anderen Eintrag",
+                      [[pid, 0, "Elternteil der Elternfamilie"]])
+
     def familie_finden(vater_p, mutter_p, jahr, kind_name=None, grob=False, geburt=None):
         """Familie, in der vater_p Mann ist (und mutter_p nicht widerspricht). None, wenn keine passt.
         `geburt` (Jahr, Monat, Tag) des Taeuflings: ein Geschwister weniger als MIN_GESCHWISTER_TAGE daneben
@@ -777,8 +835,8 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
                 f = vorhanden or best.neu_fam(v["id"] if v else None, m["id"] if m else None, art="eltern")
             # Eltern der Mutter (manche Register nennen sie): als deren Elternfamilie, auch wenn die Familie schon gefunden
             # war und die Mutter noch keine Elternfamilie hat
-            if f["frau"] and (P.get("mutter_vater") or P.get("mutter_mutter")) and not best.idents[f["frau"]]["famc"]:
-                eltern_anbinden(best.idents[f["frau"]], P.get("mutter_vater"), P.get("mutter_mutter"), jahr)
+            if f["frau"] and (P.get("mutter_vater") or P.get("mutter_mutter")):
+                eltern_zuordnen(best.idents[f["frau"]], P.get("mutter_vater"), P.get("mutter_mutter"), jahr)
             if kind_p:
                 vorgabe = vorgabe_fuer(kind_p)
                 k = vorgabe or best.neu_ident(kind_p)
@@ -824,9 +882,9 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
                     i = best.neu_ident(p)
                 merke(p, i, stufe, punkte, grund, alt)
                 # Genannte Eltern anbinden, auch bei einer gefundenen Person, wenn sie noch keine Elternfamilie hat (der
-                # Taeufling von 1700 bekommt sie erst hier); hat sie schon eine, bleibt die (Taufe ist der staerkere Beleg).
-                if (vater_p or mutter_p) and not i["famc"]:
-                    eltern_anbinden(i, vater_p, mutter_p, jahr)
+                # Taeufling von 1700 bekommt sie erst hier); hat sie schon eine, bleibt die (Taufe ist der staerkere Beleg), die Nennungen gehen an deren Eltern (eltern_zuordnen).
+                if vater_p or mutter_p:
+                    eltern_zuordnen(i, vater_p, mutter_p, jahr)
                 if p.get("geburtsname") and not i["geburtsname"]:
                     best.name_setzen(i, p["name"], p["geburtsname"])
                 if vorehe_p:
@@ -924,8 +982,8 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
             if not i["geb"] and p.get("geb"):         # vor der Elternsuche: ohne Geburtsjahr sucht sie grob (auch tote Vaeter)
                 i["geb"], i["geb_praefix"] = p["geb"], p.get("geburt_praefix")
             # Genannte Eltern anbinden, auch bei einer gefundenen Person ohne Elternfamilie (z. B. nur aus einer Trauung bekannt)
-            if (vater_p or mutter_p) and not i["famc"]:
-                eltern_anbinden(i, vater_p, mutter_p, (i["geb"][0] if i.get("geb") else jahr))
+            if vater_p or mutter_p:
+                eltern_zuordnen(i, vater_p, mutter_p, (i["geb"][0] if i.get("geb") else jahr))
             if tod:
                 i["tod"] = i["begraben"] = tod                # begraben: nur aus einem Begraebniseintrag, nicht aus Rueckverweisen
                 i["tod_ohne_anker"] = p["id"] if stufe == "wahrscheinlich" and not anker else None

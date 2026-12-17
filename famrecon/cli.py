@@ -134,7 +134,7 @@ def cmd_gedcom(args):
 
 def cmd_pruefe(args):
     """GEDCOM gegen die Eintraege abgleichen: ist jede Zeile angekommen?"""
-    sys.exit(pruefe.main(db.oeffnen(args.db), args.ged))
+    sys.exit(pruefe.main(db.oeffnen(args.db), args.ged, args.woerter))
 
 
 def cmd_nummern(args):
@@ -282,6 +282,7 @@ def main(argv=None):
     s = sub.add_parser("pruefe", help=_("GEDCOM gegen die Eintraege abgleichen: jede Zeile angekommen?"))
     s.add_argument("db")
     s.add_argument("ged")
+    s.add_argument("--woerter", metavar="DATEI", help=_("jede Zelle mit Woertern, die in der GEDCOM nicht ankommen, als Tabelle"))
     s.set_defaults(fn=cmd_pruefe)
 
     s = sub.add_parser("vergleiche", help=_("Rekonstitution gegen eine Referenz-GEDCOM (geprueftes Familienbuch) messen"))

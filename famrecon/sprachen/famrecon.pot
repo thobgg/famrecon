@@ -79,6 +79,9 @@ msgstr ""
 msgid "GEDCOM gegen die Eintraege abgleichen: jede Zeile angekommen?"
 msgstr ""
 
+msgid "jede Zelle mit Woertern, die in der GEDCOM nicht ankommen, als Tabelle"
+msgstr ""
+
 msgid "Oberflaeche im Browser starten"
 msgstr ""
 

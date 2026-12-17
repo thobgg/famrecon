@@ -46,6 +46,7 @@ Geplant:
 """
 import datetime as dt
 import json
+import re
 
 from . import __version__
 
@@ -155,6 +156,20 @@ def schreiben(con, ziel):
                 asso_von.setdefault(h, []).append((b["ident"], b["art"], e, b["grund"]))
         beteiligt_als.setdefault(b["ident"], []).append((e, b["art"]))
 
+    def datum_zeilen(text, ersatz=None, ort_vorhanden=False):
+        """DATE, PLAC und NOTE eines Ereignisses aus seiner Datumszelle (datum_zelle): nichts aus der Zelle geht verloren.
+        ersatz: Datum, wenn die Zelle keines traegt; hat das Ereignis schon einen Ort aus einer eigenen Spalte, kommt
+        "in <Ort>" aus der Datumszelle in die Notiz."""
+        wert, ort, zusatz = datum_zelle(text) if text else (None, None, None)
+        zeilen = [f"2 DATE {wert or ersatz}"] if wert or ersatz else []
+        if ort and ort_vorhanden:
+            zusatz = " ".join(x for x in (f"in {ort}", zusatz) if x)
+        elif ort:
+            zeilen += z(2, "PLAC", ort)
+        if zusatz:
+            zeilen += z(2, "NOTE", f"Zusatz zum Datum: {zusatz}")
+        return zeilen
+
     def uebernommen(r, was):
         """Vermerk fuer einen Wert, den famrecon aus einem anderen Eintrag an die Person gehaengt hat."""
         return f"{was} aus diesem Eintrag übernommen" + (f" (Verknüpfung: {r['stufe']})" if r["stufe"] != "neu" else "")
@@ -236,8 +251,7 @@ def schreiben(con, ziel):
                 # rechnet, steht bei CHR und wird hier nicht als Geburtsdatum ausgegeben
                 if fl.get("geburt_datum") or (p["totgeburt"] and not fl.get("tauf_datum")):
                     out.append("1 BIRT")
-                    if fl.get("geburt_datum"):
-                        out.append(f"2 DATE {datum(*_jmt(fl['geburt_datum']))}")
+                    out += datum_zeilen(fl.get("geburt_datum"), ort_vorhanden=bool(fl.get("geburt_ort")))
                     if fl.get("geburt_ort"):
                         out += z(2, "PLAC", fl["geburt_ort"])
                     if p["totgeburt"]:
@@ -246,8 +260,7 @@ def schreiben(con, ziel):
                     geb_geschrieben = True
                 if fl.get("tauf_datum") or not p["totgeburt"]:
                     out.append("1 CHR")
-                    if fl.get("tauf_datum"):
-                        out.append(f"2 DATE {datum(*_jmt(fl['tauf_datum']))}")
+                    out += datum_zeilen(fl.get("tauf_datum"), ort_vorhanden=bool(fl.get("tauf_ort") or fl.get("ort")))
                     if fl.get("tauf_ort") or fl.get("ort"):
                         out += z(2, "PLAC", fl.get("tauf_ort") or fl.get("ort"))
                     if fl.get("paten"):
@@ -261,9 +274,7 @@ def schreiben(con, ziel):
                     notizen.append("verzogen nach " + p["verzogen"])
             elif e["register"] == "tod" and pfad == "verstorbener":
                 out.append("1 DEAT")
-                d = datum(e["jahr"], e["monat"], e["tag"]) if fl.get("sterbe_datum") else None
-                if d:
-                    out.append(f"2 DATE {d}")
+                out += datum_zeilen(fl.get("sterbe_datum"), ort_vorhanden=bool(fl.get("sterbe_ort") or fl.get("ort")))
                 if fl.get("sterbe_ort") or fl.get("ort"):
                     out += z(2, "PLAC", fl.get("sterbe_ort") or fl.get("ort"))
                 if fl.get("todesursache"):
@@ -274,7 +285,7 @@ def schreiben(con, ziel):
                 out += quelle(e, haupt=True, pfad=pfad)
                 if fl.get("begraebnis_datum"):
                     out.append("1 BURI")
-                    out.append(f"2 DATE {datum(*_jmt(fl['begraebnis_datum']))}")
+                    out += datum_zeilen(fl["begraebnis_datum"], ort_vorhanden=bool(fl.get("begraebnis_ort")))
                     if fl.get("begraebnis_ort"):
                         out += z(2, "PLAC", fl["begraebnis_ort"])
                     if fl.get("zeugen"):
@@ -300,11 +311,30 @@ def schreiben(con, ziel):
             for r in beleg[:1]:
                 was = "Geburt errechnet aus dem Alter," if personen[r["person"]]["geburt_praefix"] == "CAL" else "Geburt"
                 out += quelle(eintraege[r["eintrag"]], pfad=r["pfad"], vermerk=uebernommen(r, was))
-        if i["tod_jahr"] and not any(l == "1 DEAT" for l in out):
-            out.append("1 DEAT")
-            out.append(f"2 DATE {datum(i['tod_jahr'], i['tod_monat'], i['tod_tag'])}")
-            for r in herkunft(i, lambda p, r: r["pfad"] == "kind" and felder.get(r["eintrag"], {}).get("sterbe_datum_rv"))[:1]:
+        rv = herkunft(i, lambda p, r: r["pfad"] == "kind" and felder.get(r["eintrag"], {}).get("sterbe_datum_rv"))[:1]
+        if (i["tod_jahr"] or rv) and not any(l == "1 DEAT" for l in out):
+            out.append("1 DEAT")                   # Tod aus dem Rueckverweis: auch ein unlesbares Datum (17xx-05-14) bleibt
+            tod = datum(i["tod_jahr"], i["tod_monat"], i["tod_tag"]) if i["tod_jahr"] else None
+            out += datum_zeilen(felder[rv[0]["eintrag"]]["sterbe_datum_rv"], ersatz=tod) if rv else [f"2 DATE {tod}"]
+            for r in rv:
                 out += quelle(eintraege[r["eintrag"]], pfad="kind", vermerk=uebernommen(r, "Tod (Rückverweis im Taufeintrag)"))
+        elif rv:                                    # schon ein Tod aus dem Sterbeeintrag: der Rueckverweis geht nicht verloren
+            r, zelle = rv[0], felder[rv[0]["eintrag"]]["sterbe_datum_rv"]
+            start = out.index("1 DEAT")
+            ende = next((n for n in range(start + 1, len(out)) if out[n].startswith("1 ")), len(out))
+            geschrieben = next((out[n][7:] for n in range(start + 1, ende) if out[n].startswith("2 DATE ")), None)
+            if not geschrieben:                     # Sterbeeintrag ohne Sterbedatum (nur Begraebnis): Datum aus dem Taufeintrag
+                beleg = quelle(eintraege[r["eintrag"]], pfad="kind", vermerk=uebernommen(r, "Sterbedatum (Rückverweis im Taufeintrag)"))
+                out[ende:ende] = beleg
+                out[start + 1:start + 1] = datum_zeilen(zelle)
+            elif tod_passt(zelle, _ged_jmt(geschrieben)):   # gleicher Tod: Taufeintrag als weiterer Beleg am Tod
+                out[ende:ende] = quelle(eintraege[r["eintrag"]], pfad="kind",
+                                        vermerk=f"Tod auch im Taufeintrag vermerkt: {' '.join(str(zelle).split())}")
+            else:                                   # anderer Tod: als eigener Tod mit Beleg, die Pruefung sieht den Widerspruch
+                out.append("1 DEAT")
+                out += datum_zeilen(zelle)
+                out += quelle(eintraege[r["eintrag"]], pfad="kind",
+                              vermerk="Tod laut Rückverweis im Taufeintrag; weicht vom Sterbeeintrag ab")
         gesehen = set()
         for e, beruf, fl, verstorben, pfad in berufe:
             if beruf in gesehen:
@@ -347,8 +377,8 @@ def schreiben(con, ziel):
         if f["trauung_eintrag"]:
             e, fl = eintraege[f["trauung_eintrag"]], felder.get(f["trauung_eintrag"], {})
             out.append("1 MARR")
-            if f["tr_jahr"]:
-                out.append(f"2 DATE {datum(f['tr_jahr'], f['tr_monat'], f['tr_tag'])}")
+            out += datum_zeilen(fl.get("trauung_datum"), ersatz=datum(f["tr_jahr"], f["tr_monat"], f["tr_tag"]) if f["tr_jahr"] else None,
+                                ort_vorhanden=bool(fl.get("trauung_ort") or fl.get("ort")))
             if fl.get("trauung_ort") or fl.get("ort"):
                 out += z(2, "PLAC", fl.get("trauung_ort") or fl.get("ort"))
             if fl.get("zeugen"):
@@ -383,6 +413,100 @@ def schreiben(con, ziel):
     with open(ziel, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")
     return dict(indi=len(idents), fam=len(fams), sour=len(quellen), zeilen=len(out))
+
+
+_DATUM_ANFANG = re.compile(r"[0-9xX?]\S*")
+_ORT_ZUSATZ = re.compile(r"(.*?)(?:^|\s)(?:in|zu)\s+(\S.*)", re.I)
+
+
+def _tag_gueltig(j, mo, ta):
+    try:
+        dt.date(j, mo, ta)
+        return True
+    except ValueError:
+        return False
+
+
+def _sauber(tok):
+    """(jahr, monat, tag) eines sauber geschriebenen Datums oder None. 00 und xx heissen unbekannt (1789-11-xx = November
+    1789); ein Tag ohne Monat, ein Monat ueber 12, ein Tag, den es im Monat nicht gibt, oder eine verschriebene Form
+    (178801-06, 1792-010-04, 17xx-05-14) ist nicht sauber."""
+    m = re.fullmatch(r"(\d{4})(?:-(\d{1,2}|xx)(?:-(\d{1,2}|xx))?)?", tok, re.I)
+    if m:
+        j, mo, ta = int(m.group(1)), m.group(2), m.group(3)
+        mo = int(mo) if mo and mo.isdigit() and int(mo) else None
+        ta = int(ta) if ta and ta.isdigit() and int(ta) else None
+        if (m.group(2) and m.group(2).isdigit() and int(m.group(2)) > 12) or (ta and not mo):
+            return None
+        if mo and ta and not _tag_gueltig(j, mo, ta):
+            return None
+        return j, mo, ta
+    m = re.fullmatch(r"(\d{1,2}|xx|\?\?)\.(\d{1,2}|xx|\?\?)\.(\d{4})", tok, re.I)
+    if m:
+        ta, mo, j = (int(x) if x.isdigit() and int(x) else None for x in m.groups())
+        if (mo and mo > 12) or (ta and not mo) or (mo and ta and not _tag_gueltig(j, mo, ta)):
+            return None
+        return j, mo, ta
+    return None
+
+
+def _ged_jmt(ged):
+    """GEDCOM-Datum ('4 SEP 1809', 'SEP 1809', '1809', 'INT 4 SEP 1809 (...)') -> (jahr, monat, tag), Unbekanntes None."""
+    m = re.search(r"(?:(\d{1,2}) )?(?:([A-Z]{3}) )?(\d{4})", str(ged or ""))
+    if not m:
+        return (None, None, None)
+    return int(m.group(3)), (MON.index(m.group(2)) + 1 if m.group(2) in MON else None), int(m.group(1)) if m.group(1) else None
+
+
+def tod_passt(zelle, tod):
+    """Passt das Datum einer Zelle (auch mit unbekannten Stellen: 17xx-05-14, 1789-11-xx) zum Tod (jahr, monat, tag)?
+    Jede bekannte Stelle muss gleich sein; was eine Seite nicht kennt, zaehlt nicht."""
+    t = " ".join(str(zelle or "").split())
+    m = re.match(r"([0-9xX?]{4})-([0-9xX?]{1,2})-([0-9xX?]{1,2})", t) or re.match(r"([0-9xX?]{4})-([0-9xX?]{1,2})()", t) \
+        or re.match(r"([0-9xX?]{4})()()", t)
+    d = re.match(r"([0-9xX?]{1,2})\.([0-9xX?]{1,2})\.(\d{4})", t)
+    teile = (d.group(3), d.group(2), d.group(1)) if d else m.groups() if m else None
+    if not teile:
+        return False
+    for soll, ist, stellen in zip(teile, tod, (4, 2, 2)):
+        if not soll or ist is None or not any(c.isdigit() for c in soll) or soll.strip("0") == "":
+            continue
+        ist = str(ist).zfill(len(soll) if len(soll) > 1 else 1)
+        if len(soll) != len(ist) or any(a != b for a, b in zip(soll, ist) if a.isdigit()):
+            return False
+    return True
+
+
+def datum_zelle(text):
+    """Eine Datumszelle -> (GEDCOM-Datum, Ort, Zusatz); nichts aus der Zelle geht verloren.
+    Gelesen wird das Datum am Anfang der Zelle. Was danach steht: "in <Ort>" wird der Ort des Ereignisses, alles andere
+    (Uhrzeit, "(!!)", "Nachtrag", "im Hospital") ein Zusatz, der als Notiz an das Ereignis kommt. Ein Datum, das es nicht
+    gibt oder das verschrieben ist (1788-08-91, 178801-06, 1792-010-04), steht mit seinem Wortlaut da, nach GEDCOM 5.5.1
+    als interpretiertes Datum: INT <lesbarer Teil> (<Wortlaut>), ohne lesbaren Teil nur (<Wortlaut>). So sieht die
+    Pruefung es, und es wird nicht still zum Monat. Praefixe (um, vor, nach) bleiben wie bisher."""
+    from . import normalform
+    t = " ".join(str(text or "").split())
+    if not t:
+        return None, None, None
+    if normalform.datum_praefix(t) and re.match(r"\S+\.?\s+\d{4}\b", t):     # "um 1750", "vor 1800"; nicht "Nachtrag"
+        return datum(*_jmt(t)), None, None
+    m = _DATUM_ANFANG.match(t)
+    tok = m.group(0).rstrip(",;./-") if m else ""
+    rest = t[len(m.group(0)):].strip(" ,;") if m else t
+    wert = None
+    if tok:
+        sauber = _sauber(tok)
+        if sauber:
+            wert = datum(*sauber)
+        else:
+            jmt = normalform.datum_zerlegen(tok)
+            lesbar = datum(*jmt) if jmt else None
+            wert = f"INT {lesbar} ({tok})" if lesbar else f"({tok})"
+    ort = None
+    o = _ORT_ZUSATZ.fullmatch(rest)
+    if o:
+        ort, rest = o.group(2).strip(), o.group(1).strip(" ,;")
+    return wert, ort, rest or None
 
 
 def _jmt(text):

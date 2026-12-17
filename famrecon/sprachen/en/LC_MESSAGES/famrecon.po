@@ -78,6 +78,9 @@ msgstr "Write GEDCOM 5.5.1"
 msgid "GEDCOM gegen die Eintraege abgleichen: jede Zeile angekommen?"
 msgstr "Check the GEDCOM against the entries: every row arrived?"
 
+msgid "jede Zelle mit Woertern, die in der GEDCOM nicht ankommen, als Tabelle"
+msgstr "every cell with words that do not arrive in the GEDCOM, as a table"
+
 msgid "Oberflaeche im Browser starten"
 msgstr "Start the interface in the browser"
 
