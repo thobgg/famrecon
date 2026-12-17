@@ -117,7 +117,7 @@ def beruf_im_vornamen(vn):
         elif w[:1].islower() and w.lower() not in _NAMENSWORT_KLEIN and not _vorname_bekannt(w) \
                 and not (w.lower() in ("der", "dem") and vor.lower() in ("von", "zu")):
             schnitt = i
-        elif vor.endswith(".") and vor[:-1].lower() in MAENNLICH | WEIBLICH and not _vorname_bekannt(w):
+        elif vor.endswith(".") and vor[:-1].lower() in MAENNLICH | WEIBLICH and _berufswort(w):
             schnitt = i
         elif _berufswort(w) and (i == 1 or all(_vorname_bekannt(x) for x in worte[:i])):
             schnitt = i
@@ -128,8 +128,11 @@ def beruf_im_vornamen(vn):
     while schnitt > 1 and (_berufswort(worte[schnitt - 1]) or worte[schnitt - 1] == "B."):   # "B. u. Zimmermann": Bürger
         schnitt -= 1
     kopf = " ".join(worte[:schnitt])
-    if worte[schnitt - 1].endswith(".") and _vorname_bekannt(worte[schnitt - 1][:-1]):
+    letztes = worte[schnitt - 1]
+    if letztes.endswith(".") and (_vorname_bekannt(letztes[:-1]) or len(letztes) > 6):   # "Margarethe. T.d. ..."
         kopf = kopf[:-1]
+    if worte[0][:1].islower() or schnitt == 1 and _berufswort(worte[0]):
+        return "", vn                   # Zelle ohne Vornamen: "im Amt Tryberg ansässig", "Feldwebel bei der Artillerie"
     return kopf, " ".join(worte[schnitt:])
 
 def person_zerlegen(text):
