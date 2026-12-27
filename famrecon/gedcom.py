@@ -459,7 +459,11 @@ def schreiben(con, ziel):
         for fid in fams_von.get(i["id"], []):
             out.append(f"1 FAMS @F{fid}@")
 
+    leer = 0
     for f in sorted(fams.values(), key=lambda f: f["id"]):
+        if not (f["mann"] or f["frau"] or kinder.get(f["id"]) or f["trauung_eintrag"] or scheidungen.get(f["id"])):
+            leer += 1
+            continue                                    # Familie ohne Partner, Kinder und Eintrag (Rest einer Verknuepfung)
         out.append(f"0 @F{f['id']}@ FAM")
         if f["mann"]:
             out.append(f"1 HUSB @I{f['mann']}@")
@@ -503,7 +507,7 @@ def schreiben(con, ziel):
     out.append("0 TRLR")
     with open(ziel, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")
-    return dict(indi=len(idents), fam=len(fams), sour=len(quellen), zeilen=len(out))
+    return dict(indi=len(idents), fam=len(fams) - leer, sour=len(quellen), zeilen=len(out))
 
 
 _DATUM_ANFANG = re.compile(r"[0-9xX?]\S*")
