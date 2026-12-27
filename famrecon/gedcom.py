@@ -109,7 +109,7 @@ def z(stufe, tag, wert=None):
     return out
 
 
-_VORSATZ = re.compile(r"^(evtl\.?|eventuell|eher:?|wohl|auch:?|od\.|oder|s\.\s?a\.|s\.|=|Zw:|vielleicht|wörtlich:?)\s*", re.I)
+_VORSATZ = re.compile(r"^(evtl\.?|eventuell|eher:?|wohl|auch:?|od\.|oder|s\.\s?a\.|s\.|=|Zw:|vielleicht|wörtlich:?|vermutl\.?|vermutlich|nun|jetzt)\s*", re.I)
 _NAMENSWORT = re.compile(r"[A-ZÄÖÜ][A-Za-zÄÖÜäöüßéèàçâêôû'´`]+(?:-[A-ZÄÖÜ][A-Za-zÄÖÜäöüßéèàçâêôû'´`]+)?")
 
 

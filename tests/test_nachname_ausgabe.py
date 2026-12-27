@@ -10,6 +10,8 @@ class NachnameAusgabe(unittest.TestCase):
         self.assertEqual(nachname_ausgabe("KORNBLUM (evtl. Kornbluhm)"), ("Kornblum", ["Kornbluhm"], "KORNBLUM (evtl. Kornbluhm)"))
         self.assertEqual(nachname_ausgabe("Wendler (eher: Wandler)")[:2], ("Wendler", ["Wandler"]))
         self.assertEqual(nachname_ausgabe("Hasel od. Hosel")[:2], ("Hasel", ["Hosel"]))
+        self.assertEqual(nachname_ausgabe("Hasel (vermutl. Hosel)")[:2], ("Hasel", ["Hosel"]))
+        self.assertEqual(nachname_ausgabe("Hasel (nun Brenner)")[:2], ("Hasel", ["Brenner"]))
 
     def test_schraegstrich(self):
         self.assertEqual(nachname_ausgabe("Linde / Eschmann (unehelich)")[:2], ("Linde", ["Eschmann"]))
