@@ -109,6 +109,74 @@ def z(stufe, tag, wert=None):
     return out
 
 
+_VORSATZ = re.compile(r"^(evtl\.?|eventuell|eher:?|wohl|auch:?|od\.|oder|s\.\s?a\.|s\.|=|Zw:|vielleicht|wörtlich:?)\s*", re.I)
+_NAMENSWORT = re.compile(r"[A-ZÄÖÜ][A-Za-zÄÖÜäöüßéèàçâêôû'´`]+(?:-[A-ZÄÖÜ][A-Za-zÄÖÜäöüßéèàçâêôû'´`]+)?")
+
+
+def _gross_klein(n):
+    """Woerter ganz in Grossbuchstaben wie im Wortlaut ueblich in Gross-/Kleinschreibung: MUSTERMANN -> Mustermann,
+    STUCK(IN) -> Stuck(in); ist der ganze Name gross geschrieben (Namensteile wie v., von, de nicht gezaehlt), auch
+    kurze Woerter (LE BEAU -> Le Beau), sonst erst ab drei Buchstaben (ein Kuerzel wie RV bleibt). Schreibung sonst
+    unveraendert (ue bleibt ue)."""
+    woerter = [w for w in re.findall(r"[A-Za-zÄÖÜäöüß]{2,}", n) if w.lower() not in ("von", "de", "du", "van", "zu", "der") and w != "NN"]
+    ganz = bool(woerter) and all(w.isupper() for w in woerter)
+    def klein(m):
+        w = m.group(0)
+        if sum(c.isalpha() for c in w) < (2 if ganz else 3):
+            return w
+        return w[0] + w[1:].lower()
+    def wort(m):
+        w = m.group(0)
+        if w in ("NN", "N.N"):                       # unbekannter Name bleibt NN
+            return w
+        if w.lower() in ("von", "de", "du", "van", "zu", "der"):
+            return w.lower()
+        return klein(m)
+    return re.sub(r"(?<![A-Za-zÄÖÜäöüß])[A-ZÄÖÜ][A-ZÄÖÜ()]+(?![A-Za-zÄÖÜäöüß])", wort, n)
+
+
+def nachname_ausgabe(n):
+    """Familienname fuer NAME/SURN (GEDCOM 5.5.1: der Familienname steht zwischen zwei Schraegstrichen, darf selbst
+    keinen enthalten). Eine Zelle wie "MUSTERMANN (evtl. Mustermenn)", "Muster / Probst (unehelich)" oder
+    "Beispiel (!)" ergibt die Leitform (Text vor Klammer, Schraegstrich oder "od."), Varianten (Namen in der Klammer
+    oder hinter Schraegstrich, "od.") und die unveraenderte Zelle, wenn sich etwas aendert; sie steht als Notiz am
+    Namen, damit kein Wort verloren geht. Bemerkungen wie "(!)" oder "(unehelich)" sind keine Varianten.
+    Rueckgabe: (Leitform, [Varianten], Zelle oder None). Die Verknuepfung benutzt weiter die Zelle."""
+    if not n:
+        return n, [], None
+    roh = n.strip()
+    rest = roh
+    leit, teile = None, []
+    m = re.fullmatch(r"[(\[]\s*([^()\[\]]+?)\s*[)\]]", rest)          # ganzer Name in Klammern: "(Mustermann)"
+    if m and _NAMENSWORT.fullmatch(m.group(1)):
+        leit = m.group(1)
+    else:
+        m = re.match(r"(.+?)\s*(?:\s\(|/|\sod\.\s|\soder\s|\sOd\.\s)(.*)$", rest)
+        n2 = re.fullmatch(r"(?:N\.?\s?N?\.?|[A-ZÄÖÜ]\.?)\s*/\s*(.+)", rest)   # "N. / Mustermann", "K/Mustermann": Name hinter dem Strich
+        if n2 and _NAMENSWORT.fullmatch(n2.group(1).strip()):
+            leit = n2.group(1).strip()
+        elif m and _NAMENSWORT.match(m.group(1).strip()):
+            leit, rest_teil = m.group(1).strip(), rest[len(m.group(1)):]
+            for stueck in re.split(r"[()/,;\[\]]|\sod\.\s|\soder\s|\sOd\.\s|\sauch\s", rest_teil):
+                stueck = _VORSATZ.sub("", stueck.strip()).strip(" .:=")
+                stueck = _VORSATZ.sub("", stueck).strip(" .:=!")
+                if _NAMENSWORT.fullmatch(stueck) and len(stueck) > 2 and not re.fullmatch(r"[A-ZÄÖÜ]{2,3}|VON|Von|Zw|WE|Unehelich|Evang", stueck):
+                    teile.append(stueck)
+                elif re.fullmatch(r"[A-ZÄÖÜ]{4,}", stueck):            # Variante in Grossbuchstaben: "/ MUSTER"
+                    teile.append(stueck)
+    if leit is None:
+        leit = roh
+    leit = re.sub(r"\s*\[[^\]]*\]$|\s+(?:unehelich|unehel\.?)$", "", leit, flags=re.I) or leit   # Bemerkung am Ende
+    leit = _gross_klein(leit).replace("/", " ").strip()
+    leit = re.sub(r"\s+", " ", leit)
+    var = []
+    for v in teile:
+        v = _gross_klein(v)
+        if v.lower() != leit.lower() and v not in var:
+            var.append(v)
+    return leit, var, (roh if (leit.lower() != roh.lower() or var) else None)   # nur Gross/klein geaendert: keine Notiz
+
+
 def schreiben(con, ziel):
     """Die ganze GEDCOM aus der Projektdatei: Kopf, Quellen, je Identitaet ein INDI mit Namen, Ereignissen, Berufen, Notizen und Fundstellen, je Familie ein FAM. Gibt Zaehler zurueck."""
     quellen = {q["id"]: dict(q) for q in con.execute("SELECT * FROM quelle")}
@@ -218,14 +286,20 @@ def schreiben(con, ziel):
 
     for i in sorted(idents.values(), key=lambda i: i["id"]):
         out.append(f"0 @I{i['id']}@ INDI")
-        nachname = i["name"] or ("NN" if i["unbekannt"] else "")
+        nachname, varianten, zelle = nachname_ausgabe(i["name"] or ("NN" if i["unbekannt"] else ""))
         out += z(1, "NAME", f"{i['vorname'] or ''} /{nachname}/".strip())
         if i["vorname"]:
             out += z(2, "GIVN", i["vorname"])
         if nachname:
             out += z(2, "SURN", nachname)
+        if zelle:                                   # Zelle unveraendert, wenn die Leitform von ihr abweicht
+            out += z(2, "NOTE", f"Familienname in der Tabelle: {zelle}")
         if i["name"]:                               # Name belegt, wo er genannt ist: je Register der frueheste Eintrag
             out += namensbelege(i, lambda p: p["geburtsname"] == i["name"] or (p["name"] == i["name"] and not p["geburtsname"]))
+        namen_geschrieben = {((i["vorname"] or ""), nachname.lower())}
+        for v in varianten:                         # Varianten aus der Zelle als weiterer Name
+            out += z(1, "NAME", f"{i['vorname'] or ''} /{v}/".strip()) + ["2 TYPE aka", "2 NOTE Variante aus der Tabelle"]
+            namen_geschrieben.add(((i["vorname"] or ""), v.lower()))
         # jede abweichende Schreibung aus den Eintraegen (Kirchenbuchform oder Zelle) als _KB_NAME
         kb_formen = set()
         for r in rollen.get(i["id"], []):
@@ -234,10 +308,28 @@ def schreiben(con, ziel):
             if (n or vn) and ((n or "") != (i["name"] or "") and (n or "") != (i["ehename"] or "") or (vn or "") != (i["vorname"] or "")):
                 kb_formen.add((n or "", vn or ""))
         if i["ehename"]:
-            out += z(1, "NAME", f"{i['vorname'] or ''} /{i['ehename']}/".strip()) + ["2 TYPE married"]
+            en, en_var, en_zelle = nachname_ausgabe(i["ehename"])
+            out += z(1, "NAME", f"{i['vorname'] or ''} /{en}/".strip()) + ["2 TYPE married"]
+            if en_zelle:
+                out += z(2, "NOTE", f"Familienname in der Tabelle: {en_zelle}")
             out += namensbelege(i, lambda p: p["name"] == i["ehename"] and p["geburtsname"])
+            namen_geschrieben.add(((i["vorname"] or ""), en.lower()))
+            for v in en_var:
+                if ((i["vorname"] or ""), v.lower()) not in namen_geschrieben:
+                    out += z(1, "NAME", f"{i['vorname'] or ''} /{v}/".strip()) + ["2 TYPE aka", "2 NOTE Variante aus der Tabelle"]
+                    namen_geschrieben.add(((i["vorname"] or ""), v.lower()))
         for n, vn in sorted(kb_formen, key=str):        # Schreibweise des Kirchenbuchs als weiterer Name
-            out += z(1, "NAME", f"{vn} /{n}/".strip()) + ["2 TYPE aka", "2 NOTE Schreibweise im Kirchenbuch"]
+            kn, k_var, k_zelle = nachname_ausgabe(n)
+            if (vn, kn.lower()) in namen_geschrieben and not k_zelle:
+                continue
+            out += z(1, "NAME", f"{vn} /{kn}/".strip()) + ["2 TYPE aka", "2 NOTE Schreibweise im Kirchenbuch"]
+            if k_zelle:
+                out += z(2, "NOTE", f"Familienname in der Tabelle: {k_zelle}")
+            namen_geschrieben.add((vn, kn.lower()))
+            for v in k_var:
+                if (vn, v.lower()) not in namen_geschrieben:
+                    out += z(1, "NAME", f"{vn} /{v}/".strip()) + ["2 TYPE aka", "2 NOTE Variante aus der Tabelle"]
+                    namen_geschrieben.add((vn, v.lower()))
         if i["geschlecht"]:
             out.append(f"1 SEX {i['geschlecht']}")
         geb_geschrieben = False

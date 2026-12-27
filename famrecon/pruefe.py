@@ -15,6 +15,7 @@ sauberes Datum mit seinem Jahr, ein verschriebenes Datum (1788-08-91) mit seinem
 gemeldet (mit --woerter DATEI jede Zelle); es ist kein Fehler im Sinne des Exit-Codes, denn manches Wort ist gedeutet statt
 abgeschrieben ("Wittwer" als Stand). Die Meldung zeigt, wo eine Tabelle mehr sagt, als in der GEDCOM ankommt.
 """
+from .gedcom import nachname_ausgabe
 import re
 import sys
 
@@ -60,7 +61,7 @@ def pruefen(con, ged):
             namen = " ".join(k["wert"] for x in treffer for k in indis[x]["kinder"] if k["tag"] == "NAME")
 
             for teil in (p["name"], p["vorname"]):
-                if teil and teil not in namen:
+                if teil and teil not in namen and nachname_ausgabe(teil)[0] not in namen:   # Leitform der GEDCOM
                     fehler.append(f"{e['register']} {e['jahr']} {fs}: {teil!r} steht nicht im Namen von {treffer}")
     # Zeiger
     for x, r in indis.items():
