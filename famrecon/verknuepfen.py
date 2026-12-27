@@ -783,10 +783,37 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
         d = kind_p.get("geb") or ((e["jahr"], e["monat"], e["tag"]) if e["jahr"] else None)
         if not d or not all(d):
             return None
-        eltern = tuple((p.get("name_schl"), p.get("vorname_kanon")) if p else None for p in (vater_p, mutter_p))
-        if any(p and not all(x) for p, x in zip((vater_p, mutter_p), eltern)):
+        def teil(p):                                  # unbekannter Name oder Vorname (NN): nur "genannt, unbekannt"
+            if not p:
+                return None
+            return (p.get("name_schl"), p.get("vorname_kanon")) if p.get("name_schl") and p.get("vorname_kanon") else "?"
+        eltern = (teil(vater_p), teil(mutter_p))
+        if not any(isinstance(x, tuple) for x in eltern):   # mindestens ein Elternteil mit Namen und Vornamen
             return None
-        return (tuple(d), kind_p["vorname_kanon"], kind_p.get("name_schl")) + eltern
+        # die Mutter nur, ob genannt: ihr Name wird beim Vergleich mit Toleranz geprueft (mutter_gleich), denn die
+        # zweite Abschrift schreibt ihn oft anders ("Kerner"/"Kernerin", "Walburga"/"Walpurga")
+        return (tuple(d), kind_p["vorname_kanon"], kind_p.get("name_schl"), eltern[0], bool(mutter_p))
+
+    def mutter_gleich(a, b):
+        """Dieselbe Mutter in zwei Abschriften derselben Taufe? Nachname aehnlich (namen_aehnlich, auch -in) und
+        Vornamen gleich bis auf eine kleine Schreibdistanz."""
+        if not a or not b:
+            return not a and not b
+        na, nb = (re.split(r"[\s(]", (x.get("name") or "").strip())[0] for x in (a, b))   # "Kerner (Körner)" -> Kerner
+        if not na and not nb:                         # beide ohne Nachnamen (NN): nur die Vornamen
+            pass
+        elif not na or not nb:
+            return False
+        nb_ohne = re.sub(r"(?i)in$", "", nb); na_ohne = re.sub(r"(?i)in$", "", na)
+        if na and not (nf.namen_aehnlich(na, nb, a.get("name_schl"), b.get("name_schl")) or (na_ohne and na_ohne.lower() == nb_ohne.lower())):
+            return False
+        va, vb = a.get("vorname_kanon") or "", b.get("vorname_kanon") or ""
+        if va == vb or nf.levenshtein(va, vb) <= 2:
+            return True
+        ta, tb = (re.findall(r"[^\s.]+\.?", (x.get("vorname") or "").lower()) for x in (a, b))   # abgekuerzt: "Mar. Walb."
+        return len(ta) == len(tb) > 0 and all(x.rstrip(".") and y.rstrip(".") and (x.rstrip(".") == y.rstrip(".") or
+                   (x.endswith(".") and y.startswith(x.rstrip("."))) or (y.endswith(".") and x.startswith(y.rstrip("."))))
+                   for x, y in zip(ta, tb))
 
     # ---- der Durchlauf: ein Eintrag nach dem anderen, chronologisch, alle Register gemischt
     for e in lade(con):
@@ -799,10 +826,10 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
             # Nie gegen ein Urteil.
             dkey = taufe_schluessel(e, kind_p, vater_p, mutter_p)
             kb = (e["felder"].get("kb") or "").strip()
-            if dkey and dkey in doppel and kb and doppel[dkey][3] and kb != doppel[dkey][3] \
+            if dkey and dkey in doppel and kb and doppel[dkey][3] and kb != doppel[dkey][3] and mutter_gleich(doppel[dkey][4], mutter_p) \
                     and not ZWILLING.search(" ".join(str(e["felder"].get(x) or "") for x in ("bemerkung", "kind_vorname"))) \
                     and not any(p and (von_hand(p) or vorgabe_fuer(p)) for p in (kind_p, vater_p, mutter_p)):
-                f0, k0, eid0, _kb0 = doppel[dkey]
+                f0, k0, eid0, _kb0, _m0 = doppel[dkey]
                 grund = f"dieselbe Taufe wie Eintrag {eid0} (Datum, Kind und Eltern gleich)"
                 merke(kind_p, best.idents[k0], "sicher", 999, grund)
                 if vater_p and f0["mann"]:
@@ -850,7 +877,7 @@ def verknuepfen(con, kennungen=None, _tod_eigen=frozenset()):
                     k["tod"] = rv
                 best.kind_setzen(f, k["id"])
                 if dkey and dkey not in doppel and not ZWILLING.search(" ".join(str(e["felder"].get(x) or "") for x in ("bemerkung", "kind_vorname"))):
-                    doppel[dkey] = (f, k["id"], e["id"], kb)
+                    doppel[dkey] = (f, k["id"], e["id"], kb, mutter_p)
                 if vorgabe and (k["geb"] or k["famc"] not in (None, f["id"])):   # zweite Taufe auf eine Kennung: Tippfehler?
                     merke(kind_p, k, "unsicher", 999, f"Kennung {kind_p['ref']}; Rechnung spricht für eine neue Person: schon getauft {k['geb'][0] if k['geb'] else ''}", [])
                 else:

@@ -44,6 +44,26 @@ class TaufeDoppelt(unittest.TestCase):
     def test_selbes_buch_zwillinge(self):
         self.assertEqual(kinder([mit("Taufbuch"), mit("Taufbuch")])[0], 2)
 
+    def test_mutter_anders_geschrieben(self):
+        a = ("1790-03-02", "Taufbuch eheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Steinle, Walburga", None)
+        b = ("1790-03-02", "Taufbuch uneheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Steinlin, Walpurga", None)
+        self.assertEqual(kinder([a, b])[0], 1)
+
+    def test_mutter_abgekuerzt(self):
+        a = ("1790-03-02", "Taufbuch eheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Steinle, Maria Walburga", None)
+        b = ("1790-03-02", "Taufbuch uneheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Steinlin, Mar. Walb.", None)
+        self.assertEqual(kinder([a, b])[0], 1)
+
+    def test_vater_nn(self):
+        a = ("1790-03-02", "Taufbuch eheliche Kinder", "Ruland", "Anna Maria", "NN, Peter", "Ruland, Justina", None)
+        b = ("1790-03-02", "Taufbuch uneheliche Kinder", "Ruland", "Anna Maria", "NN, Peter", "Ruland, Justina", None)
+        self.assertEqual(kinder([a, b])[0], 1)
+
+    def test_andere_mutter_zwei_kinder(self):
+        a = ("1790-03-02", "Taufbuch eheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Steinle, Walpurga", None)
+        b = ("1790-03-02", "Taufbuch uneheliche Kinder", "Ruland", "Anna Maria", "Ruland, Peter", "Hofacker, Walburga", None)
+        self.assertEqual(kinder([a, b])[0], 2)
+
     def test_vermerk_zwilling(self):
         self.assertEqual(kinder([mit("Taufbuch 1", "Zwilling"), mit("Taufbuch 2", "Zwilling")])[0], 2)
 
