@@ -128,8 +128,12 @@ def cmd_gedcom(args):
     """GEDCOM 5.5.1 schreiben."""
     from pathlib import Path
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    st = gedcom.schreiben(db.oeffnen(args.db), args.out)
+    st = gedcom.schreiben(db.oeffnen(args.db), args.out, gedcom.berufe_laden(args.berufe) if args.berufe else None)
     print(_("{indi} Personen, {fam} Familien, {sour} Quellen, {zeilen} Zeilen -> {out}").format(out=args.out, **st))
+    if st["ohne_leitform"]:
+        print(_("Berufe ohne Leitform (stehen wie gelesen als Beruf): {n}").format(n=len(st["ohne_leitform"])))
+        for w in st["ohne_leitform"][:20]:
+            print("  " + w)
 
 
 def cmd_pruefe(args):
@@ -277,6 +281,7 @@ def main(argv=None):
     s = sub.add_parser("gedcom", help=_("GEDCOM 5.5.1 schreiben"))
     s.add_argument("db", nargs="?", default="daten/projekt.db")
     s.add_argument("-o", "--out", default="ausgabe/projekt.ged")
+    s.add_argument("--berufe", help=_("Leitformen der Berufe (TSV: wortlaut, beruf; mehrere mit \" | \", leer = kein Beruf)"))
     s.set_defaults(fn=cmd_gedcom)
 
     s = sub.add_parser("pruefe", help=_("GEDCOM gegen die Eintraege abgleichen: jede Zeile angekommen?"))

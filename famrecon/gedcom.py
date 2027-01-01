@@ -92,6 +92,17 @@ def beruf_kurz(text):
     return kopf[:BERUF_MAX - 1].rsplit(" ", 1)[0].rstrip(" ,;") + "…", t
 
 
+def berufe_laden(pfad):
+    """Leitformen der Berufe (TSV mit Kopf `wortlaut`, `beruf`): je Wortlaut einer Berufszelle die Berufe darin, mehrere mit
+    " | " getrennt; leer = kein Beruf in der Zelle (nur Herkunft, Stand, Vermerk). Der Wortlaut bleibt als NOTE erhalten."""
+    import csv
+    tab = {}
+    with open(pfad, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            tab[" ".join(r["wortlaut"].split())] = [b.strip() for b in (r.get("beruf") or "").split("|") if b.strip()]
+    return tab
+
+
 def z(stufe, tag, wert=None):
     """Eine GEDCOM-Zeile; lange Werte werden mit CONC umgebrochen, Zeilenumbrueche mit CONT."""
     out = []
@@ -177,8 +188,9 @@ def nachname_ausgabe(n):
     return leit, var, (roh if (leit.lower() != roh.lower() or var) else None)   # nur Gross/klein geaendert: keine Notiz
 
 
-def schreiben(con, ziel):
+def schreiben(con, ziel, berufe=None):
     """Die ganze GEDCOM aus der Projektdatei: Kopf, Quellen, je Identitaet ein INDI mit Namen, Ereignissen, Berufen, Notizen und Fundstellen, je Familie ein FAM. Gibt Zaehler zurueck."""
+    leitformen, ohne_leitform = berufe, set()       # Leitformen der Berufe (berufe_laden) oder None: Zelle wie gelesen
     quellen = {q["id"]: dict(q) for q in con.execute("SELECT * FROM quelle")}
     r = con.execute("SELECT wert FROM einstellung WHERE name='quellentitel'").fetchone()
     quellentitel = json.loads(r[0]) if r and r[0] else {}      # Titel der Quelle aus der Zuordnung (`quelle = "..."`), sonst Datei und Blatt
@@ -333,7 +345,7 @@ def schreiben(con, ziel):
         if i["geschlecht"]:
             out.append(f"1 SEX {i['geschlecht']}")
         geb_geschrieben = False
-        notizen, berufe, bloecke = [], [], []          # bloecke: (rang, zeilen) -> BIRT 0, CHR 1, OCCU 2, DEAT 3, BURI 4
+        notizen, berufe_von, bloecke = [], [], []          # bloecke: (rang, zeilen) -> BIRT 0, CHR 1, OCCU 2, DEAT 3, BURI 4
         out_person, out = out, []
         for r in sorted(rollen.get(i["id"], []), key=lambda r: (eintraege[r["eintrag"]]["jahr"] or 0, r["eintrag"])):
             e, fl, p = eintraege[r["eintrag"]], felder.get(r["eintrag"], {}), personen[r["person"]]
@@ -386,7 +398,7 @@ def schreiben(con, ziel):
                 if p["stand"]:
                     notizen.append(f"{p['stand']} ({e['jahr']})")
             if p["beruf"]:
-                berufe.append((e, p["beruf"], fl, p["verstorben"], pfad))
+                berufe_von.append((e, p["beruf"], fl, p["verstorben"], pfad))
             if p["herkunft"]:
                 notizen.append(f"Herkunft ({e['register']} {e['jahr']}): {p['herkunft']}")
             if p["bemerkung"]:
@@ -427,7 +439,25 @@ def schreiben(con, ziel):
                 out += quelle(eintraege[r["eintrag"]], pfad="kind",
                               vermerk="Tod laut Rückverweis im Taufeintrag; weicht vom Sterbeeintrag ab")
         gesehen = set()
-        for e, beruf, fl, verstorben, pfad in berufe:
+        for e, beruf, fl, verstorben, pfad in berufe_von:
+            zelle = " ".join(str(beruf).split())
+            if leitformen is not None and zelle in leitformen:   # Leitform: OCCU nur der Beruf, die Zelle als NOTE
+                for leit in leitformen[zelle]:
+                    if (leit, zelle) in gesehen:
+                        continue
+                    gesehen.add((leit, zelle))
+                    out += z(1, "OCCU", beruf_kurz(leit)[0])
+                    if e["jahr"] and not verstorben:
+                        out.append(f"2 DATE {datum(e['jahr'], e['monat'], e['tag'])}")
+                    out += quelle(e, pfad=pfad)
+                    if leit != zelle:
+                        out += z(2, "NOTE", f"Wortlaut: {zelle}")
+                if not leitformen[zelle] and ("", zelle) not in gesehen:
+                    gesehen.add(("", zelle))
+                    out += z(1, "NOTE", f"Beruf und Herkunft lt. Tabelle: {zelle}")
+                continue
+            if leitformen is not None:
+                ohne_leitform.add(zelle)
             if beruf in gesehen:
                 continue
             gesehen.add(beruf)
@@ -507,7 +537,7 @@ def schreiben(con, ziel):
     out.append("0 TRLR")
     with open(ziel, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(out) + "\n")
-    return dict(indi=len(idents), fam=len(fams) - leer, sour=len(quellen), zeilen=len(out))
+    return dict(indi=len(idents), fam=len(fams) - leer, sour=len(quellen), zeilen=len(out), ohne_leitform=sorted(ohne_leitform))
 
 
 _DATUM_ANFANG = re.compile(r"[0-9xX?]\S*")
